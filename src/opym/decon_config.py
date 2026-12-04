@@ -31,6 +31,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from opym.psf_map import psf_map_signature
+
 DECON_WIENER_ALPHA = 0.20
 DECON_OTF_CUM_THRESH = 0.90  # unchanged from the old default; super4 kept it
 DECON_HANN_WIN_BOUNDS = [0.4, 1.0]
@@ -158,26 +160,39 @@ def decon_params_fingerprint(
     it is unchanged). ``full=True`` (or the env variable) appends edge
     erosion, RL method, iterations, background, interpolation method and the
     PSF's size and mtime (`psf_stamp` of ``psf``, else of ``OPYM_DECON_PSF``).
+
+    With a per-channel PSF map (`OPYM_DECON_PSF_MAP`, opym.psf_map) the string
+    ends in `_s<sig>`, the map's content signature; with no map nothing is
+    appended, so the string is exactly what it always was.
     """
     base = (
         f"a{DECON_WIENER_ALPHA}_o{DECON_OTF_CUM_THRESH}_"
         f"h{DECON_HANN_WIN_BOUNDS[0]}-{DECON_HANN_WIN_BOUNDS[1]}_d{DECON_DAMP_FACTOR}"
     )
     if not (full_fingerprint_enabled() if full is None else full):
-        return base
+        return _with_map_suffix(base, psf_map_signature())
     if psf is None:
         try:
             psf = resolve_decon_psf()
         except FileNotFoundError:
             psf = None
-    return base + _full_suffix(
-        DECON_EDGE_EROSION,
-        DECON_RL_METHOD,
-        DECON_ITERATIONS,
-        DECON_BACKGROUND,
-        DSR_INTERP_METHOD,
-        psf_stamp(psf),
+    return _with_map_suffix(
+        base
+        + _full_suffix(
+            DECON_EDGE_EROSION,
+            DECON_RL_METHOD,
+            DECON_ITERATIONS,
+            DECON_BACKGROUND,
+            DSR_INTERP_METHOD,
+            psf_stamp(psf),
+        ),
+        psf_map_signature(),
     )
+
+
+def _with_map_suffix(fingerprint: str, sig: str | None) -> str:
+    """``fingerprint`` + `_s<sig>` when a PSF map is in effect, else unchanged."""
+    return fingerprint if not sig else f"{fingerprint}_s{sig}"
 
 
 def ticket_decon_fingerprint(params: dict, *, full: bool | None = None) -> str | None:
@@ -195,6 +210,10 @@ def ticket_decon_fingerprint(params: dict, *, full: bool | None = None) -> str |
     With ``full`` (see `decon_params_fingerprint`) the extra knobs come from
     the ticket too; the PSF stamp is the ``psf_stamp`` the ticket recorded at
     submission (the file may have changed since), `?` for older tickets.
+
+    A ticket made under a PSF map carries `psf_map_sig` and renders `_s<sig>`
+    last, as `decon_params_fingerprint` does; a ticket without it renders as
+    it always did.
     """
     if not params.get("run_decon") and not params.get("psf_path"):
         return None
@@ -209,15 +228,20 @@ def ticket_decon_fingerprint(params: dict, *, full: bool | None = None) -> str |
     otf = _num_str(params.get("otf_cum_thresh"), DECON_OTF_CUM_THRESH)
     damp = _num_str(params.get("damp_factor"), DECON_DAMP_FACTOR)
     base = f"a{alpha}_o{otf}_h{hann_str}_d{damp}"
+    sig = params.get("psf_map_sig")
     if not (full_fingerprint_enabled() if full is None else full):
-        return base
-    return base + _full_suffix(
-        params.get("edge_erosion"),
-        params.get("rl_method"),
-        params.get("decon_iter"),
-        params.get("background"),
-        params.get("interp_method"),
-        params.get("psf_stamp") or "?",
+        return _with_map_suffix(base, sig)
+    return _with_map_suffix(
+        base
+        + _full_suffix(
+            params.get("edge_erosion"),
+            params.get("rl_method"),
+            params.get("decon_iter"),
+            params.get("background"),
+            params.get("interp_method"),
+            params.get("psf_stamp") or "?",
+        ),
+        sig,
     )
 
 

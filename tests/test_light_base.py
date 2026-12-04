@@ -36,6 +36,7 @@ LIGHT_MODULES = [
     "opym.metadata",
     "opym.utils",
     "opym.lanes",
+    "opym.psf_map",
     "opym.decon_config",
     "opym.ome_zarr_writer",
     "opym.display",
