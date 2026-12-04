@@ -39,6 +39,7 @@ LIGHT_MODULES = [
     "opym.decon_config",
     "opym.ome_zarr_writer",
     "opym.display",
+    "opym.dealias",
     "opym.store",
     "opym.stream.live_status",
     "opym.testing",
