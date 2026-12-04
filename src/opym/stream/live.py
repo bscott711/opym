@@ -65,6 +65,7 @@ from opym.decon_config import (
     dsr_dir_name_for,
 )
 from opym.petakit import submit_live_frames_job
+from opym.psf_map import PsfMapError, psf_ticket_fields, resolve_channel_psfs
 from opym.store import viewer_store_path
 from opym.stream import qcproj, trace
 
@@ -124,6 +125,20 @@ class _Ticket:
     attempt: int
 
 
+def resolve_channel_psfs_or_log(
+    labels: list[str], session_id: str, log: logging.Logger
+) -> list[Path] | None:
+    """The PSF map's PSF for each channel label (None without a map). A
+    channel the map cannot serve is logged at ERROR with its label and the
+    session does not start; the receiver isolates that (raw archive goes on,
+    the backfill fails loudly later)."""
+    try:
+        return resolve_channel_psfs(labels)
+    except PsfMapError as exc:
+        log.error("Live lane: session %s cannot start: %s", session_id, exc)
+        raise
+
+
 @dataclass
 class LiveSession:
     session_id: str
@@ -163,6 +178,9 @@ class LiveSession:
     """The acquisition's raw channel stores: the real per-volume times are read here."""
     time_interval_s: float = 0.0
     """The acquisition's nominal time step, 0 when the client did not give one."""
+    channel_psfs: list[Path] | None = None
+    """One PSF per channel from the PSF map (opym.psf_map), in channel order;
+    None without a map: every channel then uses the lane's `psf`."""
 
     @property
     def decon_dir(self) -> Path:
@@ -241,6 +259,8 @@ class LiveLane:
         raw_stores: list[Path] | None = None,
         time_interval_s: float | None = None,
     ) -> LiveSession:
+        labels = list(channel_labels or [f"C{c}" for c in range(n_channels)])
+        channel_psfs = resolve_channel_psfs_or_log(labels, session_id, logger)
         # Create the GPFS leaf before resolving the output path; see module
         # docstring. An unwritable raw root falls back to the mirror, the
         # same way the backfill's resolve_output_base does.
@@ -258,10 +278,11 @@ class LiveLane:
             dsr_dir=live_dsr_dir(Path(dest_leaf), self.psf),
             z_step_um=z_step_um,
             zarr_path=live_viewer_store(Path(dest_leaf)),
-            channel_labels=list(channel_labels or [f"C{c}" for c in range(n_channels)]),
+            channel_labels=labels,
             qc_dir=live_qc_dir(Path(dest_leaf)),
             raw_stores=[Path(p) for p in raw_stores or []],
             time_interval_s=float(time_interval_s or 0.0),
+            channel_psfs=channel_psfs,
         )
         for other in self.sessions.values():
             if other.dsr_dir == session.dsr_dir and not other.superseded:
@@ -390,16 +411,22 @@ class LiveLane:
             session.frame(t, c) for t in timepoints for c in range(session.n_channels)
         ]
         patterns = [f"_C{c}_T" for c in range(session.n_channels)]
+        if session.channel_psfs is None:
+            psfs, map_fields = [self.psf] * session.n_channels, {}
+        else:
+            psfs = session.channel_psfs
+            map_fields = psf_ticket_fields(session.channel_labels, self.psf)
         ticket = submit_live_frames_job(
             frames,
             session.decon_dir,
             session.frame(0, 0),  # erodeByFTP: the session's first C0 frame
-            [self.psf] * session.n_channels,
+            psfs,
             patterns,
             session.z_step_um,
             ticket_name=session.base_name,
             queue_dir=lanes.live_queue_dir(self.jobs),
             **deskew_decon_kwargs(self.psf),
+            **map_fields,
         )
         session.tickets[ticket.name] = _Ticket(ticket.name, list(timepoints), attempt)
         trace.record(

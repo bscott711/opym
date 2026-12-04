@@ -122,6 +122,7 @@ Golden vectors for them are in `opym.testing`, which the consumers' tests import
 | `opym.utils` | `resolve_output_base`, rot90 orientation for DSR and decon | opym-dashboard, opym-viewer, bioimaging |
 | `opym.lanes` | jobs directory, live lease and backfill admission constants | naparym-live, bioimaging, CORE, opym-dashboard |
 | `opym.decon_config` | decon parameters, fingerprint, voxel constants | bioimaging, CORE |
+| `opym.psf_map` | the per-channel PSF map (`OPYM_DECON_PSF_MAP`): excitation-nm resolution of a channel label to its PSF, load-time checks, the content signature the decon fingerprint appends | bioimaging (via `opym.decon_config`) |
 
 Heavier modules (`opym.stream.receiver`, `local_gpu_worker`, `petakit`, `discovery`, `live_view`) need the `server` extra
 or, for `live_view`, `stream`; bioimaging imports `petakit`, `discovery` and `stream.live`, and naparym-live and opym-viewer
@@ -375,6 +376,7 @@ Read by opym's Python code (defaults in brackets):
 | Variable | Meaning |
 |---|---|
 | `OPYM_DECON_PSF` | PSF file for deconvolution. Unset means deskew only. An invalid path is an error. |
+| `OPYM_DECON_PSF_MAP` | JSON file mapping each channel's excitation wavelength (nm, read from the channel label such as `mNG_488nm`) to its own PSF file, with `tolerance_nm` and an optional `default` (see `opym.psf_map`). Unset means every channel uses `OPYM_DECON_PSF`, exactly as today (same tickets, same fingerprints). Setting it appends `_s<signature>` to the decon fingerprint, so enabling it in production re-fingerprints every dataset and the backfill re-queues the whole archive; do it on purpose. A channel the map cannot serve fails loudly (the live session does not start, the backfill marks `deskew` failed); there is no fallback to `OPYM_DECON_PSF`. `OPYM_DECON_PSF` stays the on-switch for decon. The PSFs must have distinct file names and one common z step. |
 | `OPYM_LIVE_LANE` | `1`, `true` or `yes`: the receiver hands streamed volumes to the live lane (needs `OPYM_DECON_PSF`). |
 | `OPYM_LIVE_FORMAT` | `zarr`: the one-format lane. Anything else: the TIFF lane. |
 | `OPYM_LIVE_VIEW_ROOT` | Where live view stores and buffers live [`/dev/shm/opym_live_view`]. |
