@@ -40,6 +40,7 @@ LIGHT_MODULES = [
     "opym.ome_zarr_writer",
     "opym.display",
     "opym.dealias",
+    "opym.dealias_route",
     "opym.store",
     "opym.stream.live_status",
     "opym.testing",

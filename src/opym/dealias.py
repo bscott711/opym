@@ -322,8 +322,13 @@ def fit_slab_angle(otf_abs, geom: OPMGeometry, n: int, floor: float = 1e-2) -> f
     A = np.asarray(otf_abs)
     if A.ndim != 3:
         raise ValueError("otf_abs must be 3-D")
+    return _fit_slab_angle(A, geom, _check_n(A.shape[0], n), floor)
+
+
+def _fit_slab_angle(A: np.ndarray, geom: OPMGeometry, K: int, floor: float) -> float:
+    """`fit_slab_angle` with the copy spacing given directly as `K` FFT bins (`A`
+    sampled at `geom.dz_um` along axis 0; `K` need not divide `A.shape[0]`)."""
     L = A.shape[0]
-    K = _check_n(L, n)
     _check_floor(floor)
     sup = np.fft.fftshift(A >= floor * float(A.flat[0]), axes=0)  # fk bins increasing
     other = geom.other_axis
