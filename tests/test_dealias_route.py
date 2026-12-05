@@ -558,6 +558,82 @@ def test_route_decon_contract(route_case, frame):
     assert s["zeros_in_support"] > 0
 
 
+def _n_decon_planes(K, dc, o):
+    """`ceil(K*dc/o)`: the decon's planes in `prepare_route`'s "raw" frame."""
+    p, q = dr.pitch_ratio(dc, o)
+    return (K * p + q - 1) // q
+
+
+def _kept_k(support, K, dc, o, e=3):
+    """Where the product is kept along k, in um: the decon's edge mask (a stand-in
+    for omw_torch's: `support` eroded by e per axis, outside the box counted as
+    outside), read as T37 did: `[first*o, min(last*o, hull)]` (the route zeroes
+    everything past the raw hull `(K-1)*dc`)."""
+    Kf = _n_decon_planes(K, dc, o)
+    m = _support_edge_mask(support, (Kf, 9, 9), e)[:, 4, 4]
+    i = np.nonzero(m)[0]
+    return i[0] * o, min(i[-1] * o, (K - 1) * dc)
+
+
+def test_scan_edge_support_cell002_matches_production():
+    """D09 on Cell_002's geometry (K 141, dc 0.5, o 0.136, e 3): production keeps k in
+    [1.5, 68.5] um (e acquired planes from the hull); with the k support the decon
+    keeps the plane nearest each production face, within o/2 of it."""
+    K, dc, o, e = 141, 0.5, 0.136, 3
+    Kf = _n_decon_planes(K, dc, o)
+    sup = dr.scan_edge_support(K, Kf, dc, o, e)
+    assert Kf == 519 and sup.shape == (Kf, 1, 1) and sup.dtype == bool
+    i = np.nonzero(sup[:, 0, 0])[0]
+    assert (i[0], i[-1]) == (8, 507)  # a = round(e*dc/o) - e = 8 at the near face
+    lo, hi = _kept_k(sup, K, dc, o, e)
+    hull = (K - 1) * dc
+    assert lo == pytest.approx(11 * o) and hi == pytest.approx(504 * o)  # 1.496, 68.544
+    assert abs(lo - 1.496) <= o and abs(hi - 68.504) <= o  # D09's figures
+    assert abs(lo - e * dc) <= o / 2 and abs((hull - hi) - e * dc) <= o / 2
+    # negative control: the route's own (1, 1, 1) support, as the lane had it
+    lo0, hi0 = _kept_k(np.ones((1, 1, 1), bool), K, dc, o, e)
+    assert (round(lo0, 3), round(hi0, 3)) == (0.408, 70.0)  # T37's [0.408, 70.0]
+    assert lo - lo0 > 1.0 and hi0 - hi > 1.4
+
+
+def test_scan_edge_support_coarse_case_is_the_whole_box():
+    """o = dc: a = 0, the support is the whole box and the decon's mask is the one
+    the route's (1, 1, 1) gives (omw_torch's agreement with PetaKit untouched)."""
+    K, dc, e = 141, 0.5, 3
+    sup = dr.scan_edge_support(K, K, dc, dc, e)
+    assert sup.shape == (K, 1, 1) and sup.all()
+    a = _support_edge_mask(sup, (K, 9, 9), e)
+    b = _support_edge_mask(np.ones((1, 1, 1), bool), (K, 9, 9), e)
+    assert np.array_equal(a, b)
+    assert _kept_k(sup, K, dc, dc, e) == (e * dc, (K - 1 - e) * dc)
+
+
+@pytest.mark.parametrize(("K", "dc"), [(141, 0.5), (60, 0.5), (233, 0.3), (91, 0.3)])
+def test_scan_edge_support_keeps_production_faces(K, dc):
+    o, e = XY, 3
+    Kf = _n_decon_planes(K, dc, o)
+    lo, hi = _kept_k(dr.scan_edge_support(K, Kf, dc, o, e), K, dc, o, e)
+    hull = (K - 1) * dc
+    assert abs(lo - e * dc) <= o / 2 + 1e-9
+    assert abs((hull - hi) - e * dc) <= o / 2 + 1e-9
+    # e = 0: every plane inside the hull, none past it
+    n_in = math.floor(hull / o + 1e-9) + 1
+    assert dr.scan_edge_support(K, Kf, dc, o, 0)[:, 0, 0].tolist() == (
+        [True] * n_in + [False] * (Kf - n_in)
+    )
+    with pytest.raises(ValueError):
+        dr.scan_edge_support(K, Kf, dc, o, -1)
+
+
+@pytest.mark.parametrize(("K", "n_out"), [(2, 40), (1, 40), (3, 8), (2, 1)])
+def test_scan_edge_support_degenerate_geometry_does_not_wrap(K, n_out):
+    """A hull shorter than the two production faces (2*e*dc) keeps nothing: the
+    far face lands below the near one, and the support must stay empty instead of
+    wrapping the slice from the end (K 2, n_out 40 once gave planes 8..36)."""
+    sup = dr.scan_edge_support(K, n_out, 0.5, XY, 3)
+    assert sup.shape == (n_out, 1, 1) and not sup.any()
+
+
 def test_route_argument_errors(route_case):
     rc = route_case
     torch = rc["torch"]

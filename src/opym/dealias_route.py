@@ -71,6 +71,7 @@ from opym.dealias import (
     _slab_den,
     otf_abs_from_psf,
 )
+from opym.decon_config import DECON_EDGE_EROSION
 
 __all__ = [
     "LabGrid",
@@ -82,6 +83,7 @@ __all__ = [
     "psf_to_pitch",
     "raw_to_lab",
     "recover_to_pitch",
+    "scan_edge_support",
 ]
 
 
@@ -102,6 +104,45 @@ def pitch_ratio(step_um: float, out_um: float, max_den: int = 1000) -> tuple[int
             f"{max_den}"
         )
     return p, q
+
+
+def scan_edge_support(
+    K: int,
+    n_out: int,
+    dc_um: float,
+    o_um: float,
+    erosion: int = DECON_EDGE_EROSION,
+) -> np.ndarray:
+    """The scan-axis (k) support, `(n_out, 1, 1)` bool, for a deconvolution on
+    `n_out` recovered planes at pitch `o_um` (plane `i` at `i*o`) of `K` coarse
+    planes acquired at `dc_um` (D09). Pass it as the decon's `support` (ANDed with
+    any other support) in place of the route's `(1, 1, 1)`; the decon erodes it by
+    `erosion` planes itself (`decon_mask_edge_erosion`, everything outside the box
+    counted as outside).
+
+    Production erodes `e = erosion` ACQUIRED planes, i.e. keeps `[e*dc, hull -
+    e*dc]` with `hull = (K-1)*dc`; on the recovered grid `e` planes are only
+    `e*o`, and the far face of the decon box (`ceil(K*dc/o)` planes) lies past the
+    hull. So: the planes kept after the decon's erosion are the planes nearest the
+    two production faces, `round(e*dc/o)` and `round((hull - e*dc)/o)` (each within
+    `o/2` of production's face); the support is that range widened by `e` planes
+    on each side for the decon's own erosion (at the near face `a = round(e*dc/o) -
+    e` planes, D09), clipped at 0 and at the last plane inside the hull. With
+    `o = dc` it is the whole box (`a = 0`, the route's `(1, 1, 1)` broadcast); with
+    `o > dc` the decon alone erodes more than production and `a` is clipped at 0.
+    v and u are untouched (3 px at the camera pixel, as production)."""
+    e = int(erosion)
+    if e < 0 or not (dc_um > 0 and o_um > 0) or K < 1 or n_out < 1:
+        raise ValueError("need K, n_out >= 1, positive pitches and erosion >= 0")
+    hull = (K - 1) * float(dc_um)
+    o, d = float(o_um), e * float(dc_um)
+    last_in = min(n_out - 1, math.floor(hull / o + 1e-9))
+    lo = max(0, math.floor(d / o + 0.5 + 1e-9) - e)
+    hi = min(last_in, math.floor((hull - d) / o + 0.5 + 1e-9) + e)
+    hi = max(hi, lo - 1)  # hull < 2*e*dc: empty, never a negative (wrapping) end
+    keep = np.zeros(n_out, dtype=bool)
+    keep[lo : hi + 1] = True
+    return keep[:, None, None]
 
 
 def _tiling(K: int, p: int, q: int, min_out: int = 0) -> tuple[int, int]:
@@ -834,7 +875,10 @@ def prepare_route(
     branch. The production-equivalent mask is
     `support` eroded by a `(2e+1)^3` cube with everything outside the box counted
     as outside: in `"raw"` exactly the full-box branch, in `"lab"` the hull eroded
-    by `e` voxels in `(z, -y)` and the outer `e` rows of x.
+    by `e` voxels in `(z, -y)` and the outer `e` rows of x. In `"raw"` those `e`
+    planes are recovered planes, `e*o` along k, and the box's far face lies past the
+    hull; for production's `e*dc` from the hull on both scan faces, AND
+    `scan_edge_support` into `support` (D09; `opym.dealias_lane` does).
 
     `mask`, `angle_deg`, `floor`, `otf_power` as in `recover_to_pitch` (`psf` at
     `psf_dz_um`, None = already at `out_pitch_um`). With a non-integer pitch ratio a
