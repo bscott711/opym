@@ -42,6 +42,7 @@ LIGHT_MODULES = [
     "opym.dealias",
     "opym.dealias_route",
     "opym.dealias_lane",
+    "opym.dealias_tiff",
     "opym.store",
     "opym.stream.live_status",
     "opym.testing",

@@ -11,6 +11,13 @@ them, series 1 the Z-MIP, the OME-XML, `.opym_live.json`; channel 1 magenta; the
 raw stores' acquisition times via `opym.timeline.sync_processed`). Timepoint `t` of
 the acquisition is timepoint `t` of the product, whichever timepoints a run writes.
 
+An old OME-TIFF (Micro-Manager MMStack) acquisition goes in through
+`opym.dealias_tiff.open_tiff_raw(master)` in place of `raw_stores`: it yields the same
+un-rotated `(Z, Y, X)` volume per (t, c) (the crop PetaKit deskewed), its own z step,
+labels, times and completeness rule, and from there the staging, route and writer
+are the ones below. Its record has `raw_stores` = `[master]` plus `raw_input` (the
+files, the crop and channel provenance); a zarr record has no `raw_input`.
+
 Per (t, c) volume, on the device: the raw volume is staged as
 `rot90(p0[t], 1, (1, 2))` (the canonical handedness; the decon frame
 `orient_zyx_for_decon_tiff` gives), then `opym.dealias_route.prepare_route` with
@@ -505,8 +512,10 @@ def _record(
     *,
     n_t,
     provenance,
+    n_c=None,
+    raw_input=None,
 ):
-    return {
+    rec = {
         "created_by": CREATED_BY,
         "version": 2,
         "route_version": ROUTE_VERSION,
@@ -521,7 +530,7 @@ def _record(
         "n_t": int(n_t),  # the product's T
         "n_t_declared": int(raw_shape[0]),  # the raw stores' T
         "n_t_used": int(n_t),  # the prefix processed (finished short: < declared)
-        "n_c": len(raw),
+        "n_c": len(raw) if n_c is None else int(n_c),
         "channel_labels": list(labels),
         "settings": dict(ROUTE_SETTINGS, camera_offset=float(offset)),
         "psf_dz_um": float(psf_dz),
@@ -533,11 +542,16 @@ def _record(
         "edge_mask": "first timepoint of channel 0 (> 0), every channel and "
         "timepoint; k: e*dc from the hull (scan_edge_support, D09)",
     }
+    if raw_input is not None:  # an OME-TIFF source; a zarr record has no such key
+        rec["raw_input"] = raw_input
+    return rec
 
 
 # What a resume must match: every field that affects pixels (route version,
 # settings, PSF, decon parameters, T...). Not the times, and not `provenance`: a
 # resume under other commits is recorded in `provenance_resumes` instead.
+# `raw_input` (the OME-TIFF source: files, crop, channel map) is absent, so equal,
+# for zarr.
 _CHECKED = (
     "created_by",
     "route_version",
@@ -555,6 +569,7 @@ _CHECKED = (
     "psf_sha1",
     "decon",
     "decon_params",
+    "raw_input",
 )
 
 
@@ -667,6 +682,15 @@ def _sync_times(out: Path, raw: list, n_t: int) -> None:
     timeline.write_times(out, list(times[:n_t]), source="raw store " + ", ".join(names))
 
 
+def _sync_source_times(out: Path, src, n_t: int) -> None:
+    """An OME-TIFF source's times (`src.times_s`, relative) into the store, its
+    first `n_t`."""
+    from opym import timeline
+
+    if src.times_s:
+        timeline.write_times(out, list(src.times_s[:n_t]), source=src.times_source)
+
+
 # --- the run -----------------------------------------------------------------------
 
 
@@ -689,6 +713,11 @@ class LaneResult:
     wall_s: float = 0.0
     complete: bool = False
     stopped: bool = False  # `gate` returned False: the store stays running
+
+
+def _is_source(raw) -> bool:
+    """A raw source object (`opym.dealias_tiff.TiffRaw`), not a list of stores."""
+    return hasattr(raw, "read_volume") and hasattr(raw, "shape_tzyx")
 
 
 def run_once_prod(
@@ -717,7 +746,9 @@ def run_once_prod(
     resume, the record and safety).
 
     `raw_stores`: one receiver store per channel, in channel order (channel 0 first;
-    it also gives the edge mask). `psf`: the PSF in the staged raw frame `(k, v, u)`
+    it also gives the edge mask), or an OME-TIFF source
+    (`opym.dealias_tiff.open_tiff_raw`; its geometry is its own, and a `geometry`
+    with another z step is refused). `psf`: the PSF in the staged raw frame `(k, v, u)`
     at `psf_dz_um` (one array for every channel, or one per channel), as the route
     takes it. `decon`: the deconvolution, `prepare_route`'s injected contract
     (`load_decon` gives production's). `geometry`: None reads the z step from the
@@ -741,7 +772,11 @@ def run_once_prod(
 
     from opym.dealias_route import prepare_route
 
-    raw = [Path(s).expanduser().resolve() for s in raw_stores]
+    src = raw_stores if _is_source(raw_stores) else None
+    if src is None:
+        raw = [Path(s).expanduser().resolve() for s in raw_stores]
+    else:
+        raw = [Path(p) for p in src.paths]  # every file it reads, for the checks
     if not raw:
         raise ValueError("no raw stores")
     if decon is None:
@@ -749,28 +784,40 @@ def run_once_prod(
     out = check_output_location(
         out_store, out_root, raw, allow_dataset_tree=allow_dataset_tree
     )
-    arrs = [zarr.open(str(p / "p0"), mode="r") for p in raw]
-    raw_shape = tuple(int(s) for s in arrs[0].shape)
-    for p, a in zip(raw, arrs, strict=True):
-        if tuple(a.shape) != raw_shape or a.dtype != np.uint16 or a.ndim != 4:
-            raise ValueError(
-                f"{p}: p0 {a.shape} {a.dtype}, expected {raw_shape} uint16"
-            )
-    n_t_declared, n_c = raw_shape[0], len(raw)
+    if src is None:
+        arrs = [zarr.open(str(p / "p0"), mode="r") for p in raw]
+        raw_shape = tuple(int(s) for s in arrs[0].shape)
+        for p, a in zip(raw, arrs, strict=True):
+            if tuple(a.shape) != raw_shape or a.dtype != np.uint16 or a.ndim != 4:
+                raise ValueError(
+                    f"{p}: p0 {a.shape} {a.dtype}, expected {raw_shape} uint16"
+                )
+        n_t_declared, n_c = raw_shape[0], len(raw)
+    else:
+        raw_shape = tuple(int(s) for s in src.shape_tzyx)
+        n_t_declared, n_c = raw_shape[0], src.n_c
     n_t = n_t_declared if n_timepoints is None else int(n_timepoints)
     if not 1 <= n_t <= n_t_declared:
         raise ValueError(f"n_timepoints must lie in [1, {n_t_declared}], got {n_t}")
     provenance = _plain_json({} if provenance is None else provenance, "provenance")
     if not isinstance(provenance, dict):
         raise ValueError("provenance must be a dict")
-    geom = geometry or raw_geometry(raw[0])
-    if geometry is None:
+    if src is not None:
+        geom = geometry or src.geometry()
+        if not math.isclose(geom.dz_um, src.dz_um, rel_tol=1e-9):
+            raise ValueError(f"geometry dz {geom.dz_um} != the source's {src.dz_um}")
+    else:
+        geom = geometry or raw_geometry(raw[0])
+    if geometry is None and src is None:
         for p in raw[1:]:
             if not math.isclose(raw_geometry(p).dz_um, geom.dz_um, rel_tol=1e-9):
                 raise ValueError(f"{p}: z step differs from {raw[0]}")
     staged = (raw_shape[1], raw_shape[3], raw_shape[2])
     shape_zyx = dsr_shape_zyx(raw_shape[1:], geom.dz_um, geom.xy_um, geom.theta_deg)
-    labels = list(channel_labels or [_channel_label(p) for p in raw])
+    if src is None:
+        labels = list(channel_labels or [_channel_label(p) for p in raw])
+    else:
+        labels = list(channel_labels or src.labels)
     if len(labels) != n_c:
         raise ValueError(f"{len(labels)} labels for {n_c} channels")
     psfs = _psf_list(psf, n_c)
@@ -778,7 +825,7 @@ def run_once_prod(
     if tps and (tps[0] < 0 or tps[-1] >= n_t):
         raise ValueError(f"timepoints must lie in [0, {n_t})")
     rec = _record(
-        raw,
+        raw if src is None else [src.master],
         raw_shape,
         geom,
         shape_zyx,
@@ -789,6 +836,8 @@ def run_once_prod(
         decon,
         n_t=n_t,
         provenance=provenance,
+        n_c=n_c,
+        raw_input=None if src is None else src.record(),
     )
 
     from opym import timeline
@@ -802,21 +851,36 @@ def run_once_prod(
                 _note_provenance_resume(out, provenance, t)
 
     else:
-        times = timeline.from_raw_stores(raw, strict=False)
+        if src is None:
+            times = timeline.from_raw_stores(raw, strict=False)
+        else:
+            times = src.times_s
         _create(out, rec, timeline.interval_s(times[:n_t]) if times else None)
     res = LaneResult(out_store=out)
     prog = read_progress(out) or {}
     done = {(int(t), int(c)) for t, c in prog.get("done", [])}
     todo = [(t, c) for t in tps for c in range(n_c) if (t, c) not in done]
     res.skipped = [(t, c) for t in tps for c in range(n_c) if (t, c) in done]
-    metas = [_p0_meta(p) for p in raw]
-    res.missing = [
-        t
-        for t in sorted({t for t, _ in todo})
-        if not all(
-            raw_timepoint_present(p, t, m) for p, m in zip(raw, metas, strict=True)
-        )
-    ]
+    if src is None:
+        metas = [_p0_meta(p) for p in raw]
+
+        def present(t):
+            return all(
+                raw_timepoint_present(p, t, m) for p, m in zip(raw, metas, strict=True)
+            )
+
+        def read_volume(t, c):
+            return _read_raw(arrs[c], t, read_threads)
+
+        first_name = raw[0].name
+    else:
+        present = src.present
+
+        def read_volume(t, c):
+            return src.read_volume(t, c, read_threads)
+
+        first_name = f"{src.master.name} {src.labels[0]}"
+    res.missing = [t for t in sorted({t for t, _ in todo}) if not present(t)]
     if res.missing:
         logger.info("once_prod: raw volume absent or incomplete, t=%s", res.missing)
         todo = [tc for tc in todo if tc[0] not in set(res.missing)]
@@ -828,16 +892,20 @@ def run_once_prod(
         if device is None:
             device = "cuda" if _cuda_usable() else "cpu"
         dev = torch.device(device)
-        if not raw_timepoint_present(raw[0], 0, metas[0]):
+        if src is None:
+            first_ok = raw_timepoint_present(raw[0], 0, metas[0])
+        else:
+            first_ok = src.present(0)
+        if not first_ok:
             raise ValueError(
                 f"{raw[0]}: the first timepoint has not arrived (the edge mask "
                 "comes from it)"
             )
-        ok = first_timepoint_support(_read_raw(arrs[0], 0, read_threads))
+        ok = first_timepoint_support(read_volume(0, 0))
         if not ok.any():
             raise ValueError(f"{raw[0]}: the first timepoint is empty (not written?)")
         res.edge_support = {
-            "source": f"{raw[0].name} t=0",
+            "source": f"{first_name} t=0",
             "full_box": bool(ok.all()),
             "zero_voxels": int(ok.size - np.count_nonzero(ok)),
         }
@@ -880,21 +948,23 @@ def run_once_prod(
         _run(
             res,
             out,
-            arrs,
+            read_volume,
             todo,
             plan_for,
             dev,
             n_t,
             n_c,
             done,
-            read_threads,
             write_threads,
             gate=gate,
             on_progress=on_progress,
             on_first_record=on_first_record,
         )
 
-    _sync_times(out, raw, n_t)
+    if src is None:
+        _sync_times(out, raw, n_t)
+    else:
+        _sync_source_times(out, src, n_t)
     if len(done) == n_t * n_c:
         from opym.ome_zarr_writer import write_progress
 
@@ -907,22 +977,22 @@ def run_once_prod(
 def _run(
     res,
     out,
-    arrs,
+    read_volume,
     todo,
     plan_for,
     dev,
     n_t,
     n_c,
     done,
-    read_threads,
     write_threads,
     *,
     gate=None,
     on_progress=None,
     on_first_record=None,
 ) -> None:
-    """The loop: read (t, c) i+1 while the device runs i; write i while the device
-    runs i+1; record i in the progress file once its write has finished.
+    """The loop: read (t, c) i+1 (`read_volume(t, c)`, the raw `(Z, Y, X)`) while
+    the device runs i; write i while the device runs i+1; record i in the progress
+    file once its write has finished.
 
     `gate(t)` before each timepoint after the first (the caller gated that one):
     the write in flight is recorded first only if it has already finished, so a
@@ -947,7 +1017,7 @@ def _run(
 
     def read(tc):
         t0 = time.perf_counter()
-        v = _read_raw(arrs[tc[1]], tc[0], read_threads)
+        v = read_volume(tc[0], tc[1])
         return v, time.perf_counter() - t0
 
     def write(tc, host, stats):
@@ -1092,7 +1162,9 @@ def main(argv=None) -> int:
         "once_prod route (recover once onto 0.136 um, production decon via omw_torch).",
     )
     ap.add_argument(
-        "raw_stores", nargs="+", help="one raw store per channel, ch0 first"
+        "raw_stores",
+        nargs="+",
+        help="one raw store per channel, ch0 first; or one OME-TIFF master file",
     )
     ap.add_argument("--out", required=True, help="product store (*.ome.zarr)")
     ap.add_argument("--out-root", required=True, help="the store must lie inside it")
@@ -1111,6 +1183,11 @@ def main(argv=None) -> int:
     )
     ap.add_argument("--device", help="torch device (default: cuda when usable)")
     ap.add_argument("--allow-dataset-tree", action="store_true")
+    ap.add_argument(
+        "--crop-dir",
+        help="OME-TIFF: the directory PetaKit read the crop from (default: as "
+        "production resolves it)",
+    )
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
@@ -1119,9 +1196,16 @@ def main(argv=None) -> int:
         )
     except ImportError as e:
         ap.error(str(e))
+    raw = a.raw_stores
+    if len(raw) == 1 and raw[0].lower().endswith((".ome.tif", ".ome.tiff")):
+        from opym.dealias_tiff import open_tiff_raw
+
+        raw = open_tiff_raw(raw[0], a.crop_dir)
+        if a.dz:
+            ap.error("--dz: an OME-TIFF's z step comes from its AcqSettings.txt")
     geom = raw_geometry(a.raw_stores[0], dz_um=a.dz) if a.dz else None
     res = run_once_prod(
-        a.raw_stores,
+        raw,
         a.out,
         psf=psf,
         decon=decon,

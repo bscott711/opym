@@ -122,6 +122,7 @@ Golden vectors for them are in `opym.testing`, which the consumers' tests import
 | `opym.utils` | `resolve_output_base`, rot90 orientation for DSR and decon | opym-dashboard, opym-viewer, bioimaging |
 | `opym.lanes` | jobs directory, live lease and backfill admission constants | naparym-live, bioimaging, CORE, opym-dashboard |
 | `opym.decon_config` | decon parameters, fingerprint, voxel constants | bioimaging, CORE |
+| `opym.dealias_lane`, `dealias_tiff` | the once lane (`run_once_prod`, its record); its read-only OME-TIFF (MMStack) raw input `open_tiff_raw`: the crop and channel map from the directory PetaKit read, the z step from `AcqSettings.txt` only, a timepoint only when all its planes are on disk | bioimaging (once roll) |
 
 Heavier modules (`opym.stream.receiver`, `local_gpu_worker`, `petakit`, `discovery`, `live_view`) need the `server` extra
 or, for `live_view`, `stream`; bioimaging imports `petakit`, `discovery` and `stream.live`, and naparym-live and opym-viewer
