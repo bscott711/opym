@@ -40,6 +40,10 @@ LIGHT_MODULES = [
     "opym.decon_config",
     "opym.ome_zarr_writer",
     "opym.display",
+    "opym.dealias",
+    "opym.dealias_route",
+    "opym.dealias_lane",
+    "opym.dealias_tiff",
     "opym.store",
     "opym.stream.live_status",
     "opym.testing",
@@ -163,6 +167,37 @@ def test_light_modules_import_with_numpy_only(light_venv):
     result = run_checker(light_venv, LIGHT_MODULES)
     assert Path(result["prefix"]) == light_venv.parent.parent  # really the scratch venv
     assert result["problems"] == []
+
+
+def test_once_product_reads_with_numpy_only(light_venv, tmp_path):
+    """The pipeline's guard works where only numpy is: the golden once store (JSON
+    only) is written and read back in the scratch venv, and nothing heavy loads."""
+    code = textwrap.dedent(
+        """
+        import json, sys
+        from opym import store
+        from opym.testing import store as golden
+
+        path = golden.write_golden_once_store(sys.argv[1], arrays=False)
+        ok = store.once_product(path) == golden.golden_once_marker()
+        (path / store.PROGRESS_NAME).unlink()
+        gone = store.once_product(path) is None
+        heavy = sorted(h for h in json.loads(sys.argv[2]) if h in sys.modules)
+        print(json.dumps({"ok": ok, "gone": gone, "heavy": heavy}))
+        """
+    )
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+    proc = subprocess.run(
+        [str(light_venv), "-I", "-c", code, str(tmp_path / "s_dsr.ome.zarr")]
+        + [json.dumps(HEAVY)],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    got = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert got == {"ok": True, "gone": True, "heavy": []}
 
 
 def test_checker_fails_on_a_heavy_import(light_venv, tmp_path):

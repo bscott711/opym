@@ -115,7 +115,7 @@ Golden vectors for them are in `opym.testing`, which the consumers' tests import
 | `opym.stream.qcproj` | raw-projection sidecar for the live QC | CORE |
 | `opym.registry` | the registry schema and writer, `RegistryReader` / `connect_ro`, stage and status vocabulary, key codec | opym-dashboard, opym-viewer, CORE, bioimaging |
 | `opym.timeline` | acquisition times: zarr-free readers, relative-time rules, the `opym_time` record, the `reader=` hook | cell-cinema, opym-dashboard, bioimaging |
-| `opym.store` | layout-3 names and attrs readers, progress, voxel size, frame count, output path names and helpers, `leaf_for_store` (viewer store path back to its dataset leaf) | opym-dashboard, CORE, bioimaging, argus-desktop, channelaligner, pymmcore-gui |
+| `opym.store` | layout-3 names and attrs readers, progress, voxel size, frame count, output path names and helpers, `leaf_for_store` (viewer store path back to its dataset leaf), the once lane's marker `ONCE_MARKER` and `once_product` (a finished once product's record, else None; golden once store in `opym.testing.store`) | opym-dashboard, CORE, bioimaging, argus-desktop, channelaligner, pymmcore-gui |
 | `opym.display` | the sqrt 8-bit rule and its decode, the linear shift (ChimeraX), the channel palette and the legacy `FF3D3D` remap | naparym-live, opym-viewer, argus-desktop, chimerax-ngff, cell-cinema |
 | `opym.ome_zarr_writer` | the processed-store writer, `downsample2`, `mip_stacks` | channelaligner, CORE, bioimaging |
 | `opym.metadata` | MDA settings and the one z-step reader (`parse_z_step`, `zarr_fallback_z_step`) | bioimaging |
@@ -123,6 +123,7 @@ Golden vectors for them are in `opym.testing`, which the consumers' tests import
 | `opym.lanes` | jobs directory, live lease and backfill admission constants | naparym-live, bioimaging, CORE, opym-dashboard |
 | `opym.decon_config` | decon parameters, fingerprint, voxel constants | bioimaging, CORE |
 | `opym.psf_map` | the per-channel PSF map (`OPYM_DECON_PSF_MAP`): excitation-nm resolution of a channel label to its PSF, load-time checks, the content signature the decon fingerprint appends | bioimaging (via `opym.decon_config`) |
+| `opym.dealias_lane`, `dealias_tiff` | the once lane (`run_once_prod`, its record); its read-only OME-TIFF (MMStack) raw input `open_tiff_raw`: the crop and channel map from the directory PetaKit read, the z step from `AcqSettings.txt` only, a timepoint only when all its planes are on disk | bioimaging (once roll) |
 
 Heavier modules (`opym.stream.receiver`, `local_gpu_worker`, `petakit`, `discovery`, `live_view`) need the `server` extra
 or, for `live_view`, `stream`; bioimaging imports `petakit`, `discovery` and `stream.live`, and naparym-live and opym-viewer
