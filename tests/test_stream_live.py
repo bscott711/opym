@@ -478,3 +478,95 @@ def test_rerun_with_the_same_name_keeps_its_own_frames_and_completes(tmp_path, p
         tifffile.imread(b.dsr_dir / "Cell_004_C0_T000.tif"),
         _dsr_volume("Cell_004_C0_T000"),
     )
+
+
+# --- per-channel PSF map (opym.psf_map) --------------------------------------
+
+
+def _start_labelled(lane, tmp_path, labels, base="Cell_002"):
+    stage_leaf = tmp_path / "stage" / base
+    frames_dir = stage_leaf / "decon_stage"
+    frames_dir.mkdir(parents=True, exist_ok=True)
+    return lane.start_session(
+        "sess",
+        base_name=base,
+        num_timepoints=2,
+        n_channels=len(labels),
+        frames_dir=frames_dir,
+        stage_leaf=stage_leaf,
+        dest_leaf=tmp_path / "gpfs" / "session_dir" / base,
+        z_step_um=0.5,
+        channel_labels=labels,
+    )
+
+
+@pytest.fixture
+def psf_map_env(tmp_path, monkeypatch):
+    d = tmp_path / "mapped"
+    d.mkdir()
+    files = {}
+    for nm in (488, 561):
+        files[nm] = d / f"psf_{nm}.tif"
+        files[nm].write_bytes(f"psf {nm}".encode())
+    path = tmp_path / "psf_map.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "key": "excitation_nm",
+                "psfs": {str(nm): str(p) for nm, p in files.items()},
+            }
+        )
+    )
+    monkeypatch.setenv("OPYM_DECON_PSF_MAP", str(path))
+    return files
+
+
+def test_unset_map_ticket_broadcasts_the_lane_psf(tmp_path, psf, monkeypatch):
+    monkeypatch.delenv("OPYM_DECON_PSF_MAP", raising=False)
+    lane, jobs = _lane(tmp_path, psf)
+    s = _session(lane, tmp_path)
+    assert s.channel_psfs is None
+    _stage(lane, s, 0, 0)
+    _stage(lane, s, 0, 1)
+    lane.pump()
+    [(_, ticket)] = _tickets(jobs)
+    p = ticket["parameters"]
+    assert p["psf_paths"] == [str(psf.resolve())] * 2
+    assert not {"psf_ref", "psf_map_sig", "psf_wavelengths_nm"} & set(p)
+
+
+def test_map_ticket_carries_one_psf_per_channel_in_channel_order(
+    tmp_path, psf, psf_map_env
+):
+    lane, jobs = _lane(tmp_path, psf)
+    # not ascending wavelength: the ticket follows the session's channel order
+    s = _start_labelled(lane, tmp_path, ["mScarlet_561nm", "mNG_488nm"])
+    _stage(lane, s, 0, 0)
+    _stage(lane, s, 0, 1)
+    lane.pump()
+    [(_, ticket)] = _tickets(jobs)
+    p = ticket["parameters"]
+    assert p["psf_paths"] == [
+        str(psf_map_env[561].resolve()),
+        str(psf_map_env[488].resolve()),
+    ]
+    assert p["channel_patterns"] == ["_C0_T", "_C1_T"]
+    assert p["psf_wavelengths_nm"] == [561, 488]
+    assert p["psf_ref"] == str(psf)
+    from opym.psf_map import psf_map_signature
+
+    assert p["psf_map_sig"] == psf_map_signature()
+
+
+def test_unmapped_channel_stops_the_tiff_session_and_logs_the_label(
+    tmp_path, psf, psf_map_env, caplog
+):
+    from opym.psf_map import PsfMapError
+
+    lane, _ = _lane(tmp_path, psf)
+    with caplog.at_level("ERROR"), pytest.raises(PsfMapError, match="C1"):
+        _start_labelled(lane, tmp_path, ["mNG_488nm", "C1"])
+    assert "C1" in caplog.text
+    assert lane.sessions == {}
+    assert not (tmp_path / "gpfs").exists()

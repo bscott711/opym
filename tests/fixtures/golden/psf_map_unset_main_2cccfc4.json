@@ -1,0 +1,311 @@
+{
+  "deskew_1ch": {
+    "baseName": "data*",
+    "dataDir": "<TMP>/data",
+    "jobType": "deskew",
+    "parameters": {
+      "channel_patterns": [
+        "_C0_T"
+      ],
+      "damp_factor": 2.0,
+      "decon_iter": 2,
+      "deskew": true,
+      "ds_dir_name": "DS",
+      "dsr_dir_name": "DSR_decon",
+      "dz_psf": 0.1,
+      "edge_erosion": 3,
+      "gpu_decon": true,
+      "hann_win_bounds": [
+        0.4,
+        1.0
+      ],
+      "input_axis_order": "yxz",
+      "interp_method": "linear",
+      "objective_scan": false,
+      "otf_cum_thresh": 0.9,
+      "output_axis_order": "yxz",
+      "psf_path": "<TMP>/psf.tif",
+      "psf_stamp": "20-1700000000",
+      "reverse": true,
+      "rl_method": "omw",
+      "rotate": true,
+      "run_decon": true,
+      "save_mip": false,
+      "sheet_angle_deg": 60.0,
+      "wiener_alpha": 0.2,
+      "xy_pixel_size": 0.136,
+      "z_stage_scan": false,
+      "z_step_um": 0.5,
+      "zarr_input": false
+    }
+  },
+  "deskew_2ch": {
+    "baseName": "data*",
+    "dataDir": "<TMP>/data",
+    "jobType": "deskew",
+    "parameters": {
+      "channel_patterns": [
+        "_C0_T",
+        "_C1_T"
+      ],
+      "damp_factor": 2.0,
+      "decon_iter": 2,
+      "deskew": true,
+      "ds_dir_name": "DS",
+      "dsr_dir_name": "DSR_decon",
+      "dz_psf": 0.1,
+      "edge_erosion": 3,
+      "gpu_decon": true,
+      "hann_win_bounds": [
+        0.4,
+        1.0
+      ],
+      "input_axis_order": "yxz",
+      "interp_method": "linear",
+      "objective_scan": false,
+      "otf_cum_thresh": 0.9,
+      "output_axis_order": "yxz",
+      "psf_path": "<TMP>/psf.tif",
+      "psf_paths": [
+        "<TMP>/psf.tif",
+        "<TMP>/psf.tif"
+      ],
+      "psf_stamp": "20-1700000000",
+      "reverse": true,
+      "rl_method": "omw",
+      "rotate": true,
+      "run_decon": true,
+      "save_mip": false,
+      "sheet_angle_deg": 60.0,
+      "wiener_alpha": 0.2,
+      "xy_pixel_size": 0.136,
+      "z_stage_scan": false,
+      "z_step_um": 0.5,
+      "zarr_input": false
+    }
+  },
+  "deskew_kwargs": {
+    "damp_factor": 2,
+    "dsr_dir_name": "DSR_decon",
+    "edge_erosion": 3,
+    "gpu_decon": true,
+    "hann_win_bounds": [
+      0.4,
+      1.0
+    ],
+    "interp_method": "linear",
+    "otf_cum_thresh": 0.9,
+    "wiener_alpha": 0.2,
+    "xy_pixel_size": 0.136
+  },
+  "fingerprint": "a0.2_o0.9_h0.4-1.0_d2",
+  "fingerprint_full": "a0.2_o0.9_h0.4-1.0_d2_e3_romw_i2_bx_mlinear_p20-1700000000",
+  "live_frames": {
+    "baseName": "frames",
+    "dataDir": "<TMP>/decon",
+    "jobType": "live",
+    "parameters": {
+      "channel_patterns": [
+        "_C0_T",
+        "_C1_T"
+      ],
+      "damp_factor": 2.0,
+      "decon_dir": "<TMP>/decon",
+      "decon_iter": 2,
+      "dsr_dir_name": "DSR_decon",
+      "dz_psf": 0.1,
+      "edge_erosion": 3,
+      "erode_mask_source": "<TMP>/data/ds_C0_T000.tif",
+      "frames": [
+        "<TMP>/data/ds_C0_T000.tif",
+        "<TMP>/data/ds_C1_T000.tif"
+      ],
+      "gpu_decon": true,
+      "hann_win_bounds": [
+        0.4,
+        1.0
+      ],
+      "interp_method": "linear",
+      "keep_decon": false,
+      "objective_scan": false,
+      "otf_cum_thresh": 0.9,
+      "psf_paths": [
+        "<TMP>/psf.tif",
+        "<TMP>/psf.tif"
+      ],
+      "reverse": true,
+      "rl_method": "omw",
+      "sheet_angle_deg": 60.0,
+      "wiener_alpha": 0.2,
+      "xy_pixel_size": 0.136,
+      "z_stage_scan": false,
+      "z_step_um": 0.5
+    }
+  },
+  "live_lane": [
+    {
+      "baseName": "Cell_002",
+      "dataDir": "<TMP>/stage/Cell_002/live/sess/Decon",
+      "jobType": "live",
+      "parameters": {
+        "channel_patterns": [
+          "_C0_T",
+          "_C1_T"
+        ],
+        "damp_factor": 2.0,
+        "decon_dir": "<TMP>/stage/Cell_002/live/sess/Decon",
+        "decon_iter": 2,
+        "dsr_dir_name": "DSR_decon",
+        "dz_psf": 0.1,
+        "edge_erosion": 3,
+        "erode_mask_source": "<TMP>/stage/Cell_002/decon_stage/Cell_002_C0_T000.tif",
+        "frames": [
+          "<TMP>/stage/Cell_002/decon_stage/Cell_002_C0_T000.tif",
+          "<TMP>/stage/Cell_002/decon_stage/Cell_002_C1_T000.tif"
+        ],
+        "gpu_decon": true,
+        "hann_win_bounds": [
+          0.4,
+          1.0
+        ],
+        "interp_method": "linear",
+        "keep_decon": false,
+        "objective_scan": false,
+        "otf_cum_thresh": 0.9,
+        "psf_paths": [
+          "<TMP>/psf.tif",
+          "<TMP>/psf.tif"
+        ],
+        "reverse": true,
+        "rl_method": "omw",
+        "sheet_angle_deg": 60.0,
+        "wiener_alpha": 0.2,
+        "xy_pixel_size": 0.136,
+        "z_stage_scan": false,
+        "z_step_um": 0.5
+      }
+    }
+  ],
+  "live_zarr": {
+    "baseName": "z",
+    "dataDir": "<TMP>/decon",
+    "jobType": "live_zarr",
+    "parameters": {
+      "c": 0,
+      "damp_factor": 2.0,
+      "decon_dir": "<TMP>/decon",
+      "decon_iter": 2,
+      "dz_psf": 0.1,
+      "edge_erosion": 3,
+      "gpu_decon": true,
+      "hann_win_bounds": [
+        0.4,
+        1.0
+      ],
+      "interp_method": "linear",
+      "levels": [
+        "<TMP>/view/0"
+      ],
+      "mask_store": "<TMP>/raw_C0.ome.zarr/p0",
+      "mip": "<TMP>/view/mip",
+      "objective_scan": false,
+      "otf_cum_thresh": 0.9,
+      "psf_path": "<TMP>/psf.tif",
+      "raw_store": "<TMP>/raw_C0.ome.zarr/p0",
+      "reverse": true,
+      "rl_method": "omw",
+      "sheet_angle_deg": 60.0,
+      "t": 0,
+      "wiener_alpha": 0.2,
+      "xy_pixel_size": 0.136,
+      "z_stage_scan": false,
+      "z_step_um": 0.5
+    }
+  },
+  "ticket_fingerprint": "a0.2_o0.9_h0.4-1.0_d2",
+  "ticket_fingerprint_full": "a0.2_o0.9_h0.4-1.0_d2_e3_romw_i2_bx_mlinear_p20-1700000000",
+  "zarr_lane": [
+    {
+      "baseName": "Cell_030_T0000_C0",
+      "dataDir": "<TMP>/stage/Cell_030/live/zsess/Decon",
+      "jobType": "live_zarr",
+      "parameters": {
+        "c": 0,
+        "damp_factor": 2.0,
+        "decon_dir": "<TMP>/stage/Cell_030/live/zsess/Decon",
+        "decon_iter": 2,
+        "dz_psf": 0.1,
+        "edge_erosion": 3,
+        "gpu_decon": true,
+        "hann_win_bounds": [
+          0.4,
+          1.0
+        ],
+        "interp_method": "linear",
+        "levels": [
+          "<TMP>/shm_view/zsess/Cell_030_dsr.ome.zarr/0/0",
+          "<TMP>/shm_view/zsess/Cell_030_dsr.ome.zarr/0/1",
+          "<TMP>/shm_view/zsess/Cell_030_dsr.ome.zarr/0/2"
+        ],
+        "mask_store": "<TMP>/stage/Cell_030_C0.ome.zarr/p0",
+        "mip": "<TMP>/shm_view/zsess/Cell_030_dsr.ome.zarr/1/0",
+        "objective_scan": false,
+        "otf_cum_thresh": 0.9,
+        "psf_cache_dir": "<LANE_PSF_CACHE>",
+        "psf_path": "<TMP>/psf.tif",
+        "raw_store": "<TMP>/stage/Cell_030_C0.ome.zarr/p0",
+        "reverse": true,
+        "rl_method": "omw",
+        "sheet_angle_deg": 60.0,
+        "t": 0,
+        "view_bits": 8,
+        "view_npy": "<TMP>/shm_view/zsess/buffers/T0000_C0.npy",
+        "wiener_alpha": 0.2,
+        "xy_pixel_size": 0.136,
+        "z_stage_scan": false,
+        "z_step_um": 0.5
+      }
+    },
+    {
+      "baseName": "Cell_030_T0000_C1",
+      "dataDir": "<TMP>/stage/Cell_030/live/zsess/Decon",
+      "jobType": "live_zarr",
+      "parameters": {
+        "c": 1,
+        "damp_factor": 2.0,
+        "decon_dir": "<TMP>/stage/Cell_030/live/zsess/Decon",
+        "decon_iter": 2,
+        "dz_psf": 0.1,
+        "edge_erosion": 3,
+        "gpu_decon": true,
+        "hann_win_bounds": [
+          0.4,
+          1.0
+        ],
+        "interp_method": "linear",
+        "levels": [
+          "<TMP>/shm_view/zsess/Cell_030_dsr.ome.zarr/0/0",
+          "<TMP>/shm_view/zsess/Cell_030_dsr.ome.zarr/0/1",
+          "<TMP>/shm_view/zsess/Cell_030_dsr.ome.zarr/0/2"
+        ],
+        "mask_store": "<TMP>/stage/Cell_030_C0.ome.zarr/p0",
+        "mip": "<TMP>/shm_view/zsess/Cell_030_dsr.ome.zarr/1/0",
+        "objective_scan": false,
+        "otf_cum_thresh": 0.9,
+        "psf_cache_dir": "<LANE_PSF_CACHE>",
+        "psf_path": "<TMP>/psf.tif",
+        "raw_store": "<TMP>/stage/Cell_030_C1.ome.zarr/p0",
+        "reverse": true,
+        "rl_method": "omw",
+        "sheet_angle_deg": 60.0,
+        "t": 0,
+        "view_bits": 8,
+        "view_npy": "<TMP>/shm_view/zsess/buffers/T0000_C1.npy",
+        "wiener_alpha": 0.2,
+        "xy_pixel_size": 0.136,
+        "z_stage_scan": false,
+        "z_step_um": 0.5
+      }
+    }
+  ]
+}

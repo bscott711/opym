@@ -681,3 +681,106 @@ def test_receiver_uses_the_zarr_lane_and_stages_no_tiff(tmp_path, psf, monkeypat
         sock.close()
     finally:
         recv.close()
+
+
+# --- per-channel PSF map (opym.psf_map) --------------------------------------
+
+MAP_FIELDS = {"psf_ref", "psf_map_sig", "psf_wavelengths_nm"}
+
+
+@pytest.fixture
+def psf_map_env(tmp_path, monkeypatch):
+    """A 488/561 map on two byte-distinct PSF files; the env var is set."""
+    d = tmp_path / "mapped"
+    d.mkdir()
+    files = {}
+    for nm in (488, 561):
+        files[nm] = d / f"psf_{nm}.tif"
+        files[nm].write_bytes(f"psf {nm}".encode())
+    path = tmp_path / "psf_map.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "key": "excitation_nm",
+                "psfs": {str(nm): str(p) for nm, p in files.items()},
+            }
+        )
+    )
+    monkeypatch.setenv("OPYM_DECON_PSF_MAP", str(path))
+    return files
+
+
+def test_unset_map_tickets_are_what_they_were(tmp_path, psf, monkeypatch):
+    monkeypatch.delenv("OPYM_DECON_PSF_MAP", raising=False)
+    lane, jobs = _lane(tmp_path, psf)
+    s = _session(lane, tmp_path)
+    assert s.channel_psfs is None
+    _stage_all(lane, s, 1, 2)
+    lane.pump()
+    tickets = [t["parameters"] for _, t in _tickets(jobs)]
+    assert [(p["t"], p["c"]) for p in tickets] == [(0, 0), (0, 1)]
+    for p in tickets:
+        assert p["psf_path"] == str(psf)
+        assert p["psf_cache_dir"] == str(s.psf_cache)
+        assert not MAP_FIELDS & set(p)
+
+
+def test_each_channel_ticket_gets_its_own_psf_and_cache(tmp_path, psf, psf_map_env):
+    lane, jobs = _lane(tmp_path, psf)
+    s = _session(lane, tmp_path)  # labels "GFP 488", "mScarlet 561"
+    assert s.channel_psfs == [psf_map_env[488].resolve(), psf_map_env[561].resolve()]
+    _stage_all(lane, s, 1, 2)
+    lane.pump()
+    by_c = {t["parameters"]["c"]: t["parameters"] for _, t in _tickets(jobs)}
+    assert by_c[0]["psf_path"] == str(psf_map_env[488].resolve())
+    assert by_c[1]["psf_path"] == str(psf_map_env[561].resolve())
+    assert by_c[0]["psf_cache_dir"] != by_c[1]["psf_cache_dir"]
+    assert by_c[0]["psf_cache_dir"] == str(
+        live_zarr.psf_cache_dir(
+            jobs,
+            psf_map_env[488].resolve(),
+            0.5,
+            RAW_ZYX,
+            live_zarr.deskew_decon_kwargs(psf),
+        )
+    )
+    assert [by_c[c]["psf_wavelengths_nm"] for c in (0, 1)] == [[488], [561]]
+    assert by_c[0]["psf_ref"] == by_c[1]["psf_ref"] == str(psf)
+    assert by_c[0]["psf_map_sig"] == by_c[1]["psf_map_sig"]
+    assert by_c[0]["dz_psf"] == by_c[1]["dz_psf"]
+    # the decon fingerprint of the ticket is the current one
+    from opym.decon_config import decon_params_fingerprint, ticket_decon_fingerprint
+
+    assert ticket_decon_fingerprint(by_c[1]) == decon_params_fingerprint()
+
+
+def test_the_warm_up_spec_uses_channel_0s_psf(tmp_path, psf, psf_map_env):
+    lane, jobs = _lane(tmp_path, psf)
+    _session(lane, tmp_path)
+    spec = json.loads((jobs / live_zarr.WARMUP_NAME).read_text())["parameters"]
+    assert spec["psf_path"] == str(psf_map_env[488].resolve())
+
+
+def test_an_unmapped_channel_stops_the_session_from_starting(
+    tmp_path, psf, psf_map_env, caplog
+):
+    lane, jobs = _lane(tmp_path, psf)
+    with caplog.at_level("ERROR"), pytest.raises(Exception, match="CF647_638nm"):
+        lane.start_session(
+            "sess",
+            base_name="Cell_030",
+            num_timepoints=2,
+            n_channels=2,
+            raw_arrays=_raw(tmp_path, 2, 2),
+            raw_shape_zyx=RAW_ZYX,
+            stage_leaf=tmp_path / "stage" / "Cell_030",
+            dest_leaf=tmp_path / "gpfs" / "exp" / "Cell_030",
+            z_step_um=0.5,
+            channel_labels=["mNG_488nm", "CF647_638nm"],
+        )
+    assert "CF647_638nm" in caplog.text
+    assert any(r.levelname == "ERROR" for r in caplog.records)
+    assert lane.sessions == {}
+    assert not (tmp_path / "gpfs").exists(), "nothing was created for the session"
+    assert not (jobs / live_zarr.WARMUP_NAME).exists()

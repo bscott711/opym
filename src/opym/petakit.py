@@ -190,6 +190,38 @@ def _resolve_psf_paths(
     return []
 
 
+def _record_psf_map(
+    params: dict,
+    psf_ref: str | Path | None,
+    psf_map_sig: str | None,
+    psf_wavelengths_nm: list[int | None] | None,
+) -> None:
+    """Record a per-channel PSF map run (opym.psf_map.psf_ticket_fields) in a
+    ticket: `psf_ref` (the `OPYM_DECON_PSF` file the registry names),
+    `psf_map_sig` (what `ticket_decon_fingerprint` appends) and the excitation
+    nm of each PSF. Nothing is added without a signature, so a ticket made
+    without a map is unchanged. The MATLAB servers ignore these fields."""
+    if psf_map_sig is None:
+        return
+    params["psf_ref"] = None if psf_ref is None else str(psf_ref)
+    params["psf_map_sig"] = psf_map_sig
+    params["psf_wavelengths_nm"] = list(psf_wavelengths_nm or [])
+
+
+def _refuse_mixed_pipeline_psfs(psf_paths: list[str], job: str) -> None:
+    """The fused 'pipeline' and 'pipeline_batch' routes use ONLY the first PSF
+    (run_petakit_server.m reads psf_paths{1}), so a second, different PSF
+    would be dropped without a word. Per-channel PSFs belong to the 'deskew',
+    'live' and 'live_zarr' routes."""
+    distinct = {str(Path(p).resolve()) for p in psf_paths}
+    if len(distinct) > 1:
+        raise ValueError(
+            f"{job} runs every channel with ONE PSF but got {len(distinct)} "
+            f"different ones: {sorted(distinct)}. Use the 'deskew', 'live' or "
+            "'live_zarr' route for per-channel PSFs."
+        )
+
+
 # The PSF z step PetaKit5D's XR_decon_data_wrapper (and run_live_*.m, which
 # copy it) assume when a ticket does not say: 0.1 um, which is what the
 # production PSF (20260910_averaged_psf.tif) carries.
@@ -366,6 +398,9 @@ def submit_remote_deskew_job(
     zarr_input: bool = False,
     dz_psf: float | None = None,
     clean_stale_output: bool = False,
+    psf_ref: str | Path | None = None,
+    psf_map_sig: str | None = None,
+    psf_wavelengths_nm: list[int | None] | None = None,
 ) -> Path:
     """
     Creates a JSON job ticket for Deskew/Rotate and optional Deconvolution.
@@ -398,6 +433,11 @@ def submit_remote_deskew_job(
         order PetaKit5D indexes its `psfFullpaths` cell array in. Mutually
         exclusive with `psf_path`, which is the single-PSF shorthand the
         server broadcasts across every channel.
+    psf_ref, psf_map_sig, psf_wavelengths_nm : optional
+        A per-channel PSF map run (`opym.psf_map.psf_ticket_fields`). With
+        `psf_map_sig` set the ticket always carries `psf_paths` (even for one
+        channel) plus these three fields, and `ticket_decon_fingerprint`
+        ends in `_s<psf_map_sig>`. Unset: the ticket is as it always was.
     rl_method : str, default 'omw'
         Richardson-Lucy variant for the optional decon step. Only used
         when a PSF is given; also affects the default iteration count
@@ -544,7 +584,7 @@ def submit_remote_deskew_job(
         # always set it. `psf_paths` is the per-channel override it prefers
         # when present.
         params["psf_path"] = resolved_psfs[0]
-        if len(resolved_psfs) > 1:
+        if len(resolved_psfs) > 1 or psf_map_sig is not None:
             params["psf_paths"] = resolved_psfs
         params["decon_iter"] = (
             n_iters if n_iters is not None else (2 if rl_method == "omw" else 25)
@@ -555,6 +595,12 @@ def submit_remote_deskew_job(
         # Size and mtime of the PSF the output is made with, so the full decon
         # fingerprint (PROC-F12) can tell an in-place PSF edit later.
         params["psf_stamp"] = psf_stamp(resolved_psfs[0])
+        _record_psf_map(params, psf_ref, psf_map_sig, psf_wavelengths_nm)
+        if psf_map_sig is not None and psf_ref is not None:
+            # The full fingerprint stamps the PSF it is given (OPYM_DECON_PSF),
+            # so a map ticket records that file's stamp, not channel 0's;
+            # the mapped files' contents are covered by `psf_map_sig`.
+            params["psf_stamp"] = psf_stamp(psf_ref)
         if background is not None:
             params["background"] = float(background)
         if edge_erosion is not None:
@@ -602,6 +648,9 @@ def live_zarr_parameters(
     psf_cache_dir: str | Path | None = None,
     view_bits: int = 16,
     dz_psf: float | None = None,
+    psf_ref: str | Path | None = None,
+    psf_map_sig: str | None = None,
+    psf_wavelengths_nm: list[int | None] | None = None,
 ) -> dict:
     """The parameters of a 'live_zarr' ticket: one (t, c) volume from its raw
     OME-Zarr array (`raw_store`, (T, Z, Y, X)) through decon -> deskew/rotate
@@ -620,6 +669,11 @@ def live_zarr_parameters(
     for the live viewer (an uncompressed .npy on the RAM disk) before it
     writes the compressed store; `view_bits` 8 makes that buffer 8-bit, as
     naparym-live shows it (the store stays 16-bit).
+
+    `psf_path` is this channel's own PSF. Under a per-channel PSF map
+    (`opym.psf_map`) the caller also passes `psf_ref`, `psf_map_sig` and
+    `psf_wavelengths_nm` (see `submit_remote_deskew_job`); they are recorded
+    as given and the server ignores them.
     """
     if view_bits not in (8, 16):
         raise ValueError(f"view_bits must be 8 or 16, not {view_bits}")
@@ -660,6 +714,7 @@ def live_zarr_parameters(
     _apply_omw_params(
         params, wiener_alpha, otf_cum_thresh, hann_win_bounds, damp_factor
     )
+    _record_psf_map(params, psf_ref, psf_map_sig, psf_wavelengths_nm)
     return params
 
 
@@ -712,6 +767,9 @@ def submit_live_frames_job(
     damp_factor: float | None = None,
     keep_decon: bool = False,
     dz_psf: float | None = None,
+    psf_ref: str | Path | None = None,
+    psf_map_sig: str | None = None,
+    psf_wavelengths_nm: list[int | None] | None = None,
 ) -> Path:
     """Queue a 'live' ticket: decon -> deskew/rotate of `frames` (staged
     (y, x, z) TIFFs, see `opym.utils.write_decon_staged_tiff`) through the
@@ -725,6 +783,10 @@ def submit_live_frames_job(
     `<decon_dir>/<dsr_dir_name>/<frame>.tif` plus `MIPs/`, the same names
     the batch path writes. Defaults match `submit_remote_deskew_job`, so a
     caller passing the same decon parameters gets the same result.
+
+    `psf_paths` is one PSF per channel pattern, in that order (a per-channel
+    PSF map resolves it; `psf_ref`, `psf_map_sig` and `psf_wavelengths_nm` are
+    then recorded as for `submit_remote_deskew_job`).
     """
     psfs = _resolve_psf_paths(None, list(psf_paths), channel_patterns)
     if not psfs or len(psfs) != len(channel_patterns):
@@ -759,6 +821,7 @@ def submit_live_frames_job(
     _apply_omw_params(
         params, wiener_alpha, otf_cum_thresh, hann_win_bounds, damp_factor
     )
+    _record_psf_map(params, psf_ref, psf_map_sig, psf_wavelengths_nm)
     payload = {
         "jobType": "live",
         # The supervisor's hang check watches this directory for new files.
@@ -942,6 +1005,7 @@ def submit_pipeline_job(
         resolved_psf_paths = [str(psf_paths)]
     else:
         resolved_psf_paths = [str(p) for p in psf_paths]
+    _refuse_mixed_pipeline_psfs(resolved_psf_paths, "submit_pipeline_job")
 
     if resolved_psf_paths:
         if dz_psf is None:
@@ -1030,6 +1094,7 @@ def submit_pipeline_batch_job(
         resolved_psf_paths = [str(psf_paths)]
     else:
         resolved_psf_paths = [str(p) for p in psf_paths]
+    _refuse_mixed_pipeline_psfs(resolved_psf_paths, "submit_pipeline_batch_job")
 
     if resolved_psf_paths:
         if dz_psf is None:

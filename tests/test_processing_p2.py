@@ -172,16 +172,22 @@ def test_classic_fingerprint_is_unchanged_by_default(tmp_path, monkeypatch):
     from opym import decon_config as dc
 
     monkeypatch.delenv(dc.FULL_FINGERPRINT_ENV, raising=False)
+    monkeypatch.delenv("OPYM_DECON_PSF_MAP", raising=False)
     assert dc.decon_params_fingerprint() == "a0.2_o0.9_h0.4-1.0_d2"
     psf = _write_psf(tmp_path / "psf.tif", 0.1)
     params = _current_ticket_params(tmp_path, psf)
     assert dc.ticket_decon_fingerprint(params) == "a0.2_o0.9_h0.4-1.0_d2"
+    # Negative control for the map work: unset, nothing is appended and the
+    # ticket carries no map field.
+    assert not {"psf_ref", "psf_map_sig", "psf_wavelengths_nm"} & set(params)
 
 
 def test_full_fingerprint_of_a_current_ticket_matches_the_current_settings(
-    tmp_path,
+    tmp_path, monkeypatch
 ):
     from opym import decon_config as dc
+
+    monkeypatch.delenv("OPYM_DECON_PSF_MAP", raising=False)
 
     psf = _write_psf(tmp_path / "psf.tif", 0.1)
     params = _current_ticket_params(tmp_path, psf)
@@ -228,6 +234,7 @@ def test_env_switch_turns_the_full_fingerprint_on(tmp_path, monkeypatch):
     from opym import decon_config as dc
 
     psf = _write_psf(tmp_path / "psf.tif", 0.1)
+    monkeypatch.delenv("OPYM_DECON_PSF_MAP", raising=False)
     monkeypatch.setenv("OPYM_DECON_PSF", str(psf))
     monkeypatch.setenv(dc.FULL_FINGERPRINT_ENV, "1")
     assert dc.decon_params_fingerprint() == dc.decon_params_fingerprint(psf, full=True)
@@ -249,6 +256,275 @@ def test_old_ticket_without_the_extra_fields_never_matches_the_full_one(tmp_path
     }
     assert dc.ticket_decon_fingerprint(legacy, full=False) == "a0.2_o0.9_h0.4-1.0_d2"
     assert "?" in dc.ticket_decon_fingerprint(legacy, full=True)
+
+
+# --------------------------------------------------------------------------
+# Per-channel PSF map (opym.psf_map): tickets and fingerprints
+# --------------------------------------------------------------------------
+
+_MAP_FIELDS = {"psf_ref", "psf_map_sig", "psf_wavelengths_nm"}
+
+# `submit_remote_deskew_job` with the map unset, as the code before the map
+# wrote it (psf_path and psf_stamp are filled in per test).
+_GOLDEN_DESKEW_1CH = {
+    "channel_patterns": ["_C0_T"],
+    "damp_factor": 2.0,
+    "decon_iter": 2,
+    "deskew": True,
+    "ds_dir_name": "DS",
+    "dsr_dir_name": "DSR_decon",
+    "dz_psf": 0.1,
+    "edge_erosion": 3,
+    "gpu_decon": True,
+    "hann_win_bounds": [0.4, 1.0],
+    "input_axis_order": "yxz",
+    "interp_method": "linear",
+    "objective_scan": False,
+    "otf_cum_thresh": 0.9,
+    "output_axis_order": "yxz",
+    "reverse": True,
+    "rl_method": "omw",
+    "rotate": True,
+    "run_decon": True,
+    "save_mip": False,
+    "sheet_angle_deg": 60.0,
+    "wiener_alpha": 0.2,
+    "xy_pixel_size": 0.136,
+    "z_stage_scan": False,
+    "z_step_um": 0.5,
+    "zarr_input": False,
+}
+
+
+@pytest.fixture
+def psf_map_files(tmp_path, monkeypatch):
+    """A two-wavelength map (488, 561) on real tiny PSFs; the env var is set."""
+    d = tmp_path / "psfs"
+    d.mkdir()
+    psfs = {
+        "488": str(_write_psf(d / "psf_488.tif", 0.1)),
+        "561": str(_write_psf(d / "psf_561.tif", 0.1)),
+    }
+    path = tmp_path / "psf_map.json"
+    path.write_text(json.dumps({"version": 1, "key": "excitation_nm", "psfs": psfs}))
+    monkeypatch.setenv("OPYM_DECON_PSF_MAP", str(path))
+    return {int(k): Path(v) for k, v in psfs.items()}
+
+
+def _map_deskew_params(tmp_path, labels, ref, **kwargs) -> dict:
+    from opym import psf_map
+    from opym.decon_config import deskew_decon_kwargs
+
+    data = tmp_path / "data"
+    data.mkdir(exist_ok=True)
+    (data / "ds_C0_T000.tif").touch()
+    return json.loads(
+        petakit.submit_remote_deskew_job(
+            input_target=data,
+            z_step_um=0.5,
+            psf_paths=psf_map.resolve_channel_psfs(labels),
+            channel_patterns=[f"_C{i}_T" for i in range(len(labels))],
+            queue_dir=tmp_path / "queue",
+            **deskew_decon_kwargs(ref),
+            **psf_map.psf_ticket_fields(labels, ref),
+            **kwargs,
+        ).read_text()
+    )["parameters"]
+
+
+def test_unset_map_deskew_ticket_equals_todays_golden(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPYM_DECON_PSF_MAP", raising=False)
+    psf = _write_psf(tmp_path / "psf.tif", 0.1)
+    params = _deskew_params(tmp_path, psf, **_current_deskew_kwargs(psf))
+    golden = dict(
+        _GOLDEN_DESKEW_1CH,
+        psf_path=str(psf.resolve()),
+        psf_stamp=petakit.psf_stamp(psf.resolve()),
+    )
+    assert params == golden
+
+
+def test_unset_map_two_channel_ticket_is_unchanged(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPYM_DECON_PSF_MAP", raising=False)
+    psf = _write_psf(tmp_path / "psf.tif", 0.1)
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "ds_C0_T000.tif").touch()
+    params = json.loads(
+        petakit.submit_remote_deskew_job(
+            input_target=data,
+            z_step_um=0.5,
+            psf_paths=[psf, psf],
+            channel_patterns=["_C0_T", "_C1_T"],
+            queue_dir=tmp_path / "queue",
+            **_current_deskew_kwargs(psf),
+        ).read_text()
+    )["parameters"]
+    assert params["psf_paths"] == [str(psf.resolve())] * 2
+    assert not _MAP_FIELDS & set(params)
+
+
+def _current_deskew_kwargs(psf) -> dict:
+    from opym.decon_config import deskew_decon_kwargs
+
+    return deskew_decon_kwargs(psf)
+
+
+def test_map_fingerprint_has_a_signature_suffix_and_a_ticket_matches_it(
+    tmp_path, psf_map_files
+):
+    from opym import decon_config as dc
+    from opym import psf_map
+
+    ref = _write_psf(tmp_path / "default.tif", 0.1)
+    # a stamp unlike the mapped PSFs', so the check cannot pass by coincidence
+    os.utime(ref, (1_000_000_000, 1_000_000_000))
+    params = _map_deskew_params(tmp_path, ["mNG_488nm", "mScarlet_561nm"], ref)
+    sig = psf_map.psf_map_signature()
+    now = dc.decon_params_fingerprint()
+    assert now == f"a0.2_o0.9_h0.4-1.0_d2_s{sig}"
+    assert dc.ticket_decon_fingerprint(params) == now
+    # full fingerprint: the suffix goes last
+    assert dc.decon_params_fingerprint(ref, full=True).endswith(f"_s{sig}")
+    assert dc.ticket_decon_fingerprint(params, full=True) == (
+        dc.decon_params_fingerprint(ref, full=True)
+    )
+
+
+def test_editing_a_mapped_psf_makes_old_tickets_mismatch(tmp_path, psf_map_files):
+    import time
+
+    from opym import decon_config as dc
+
+    ref = _write_psf(tmp_path / "default.tif", 0.1)
+    params = _map_deskew_params(tmp_path, ["mNG_488nm", "mScarlet_561nm"], ref)
+    assert dc.ticket_decon_fingerprint(params) == dc.decon_params_fingerprint()
+    time.sleep(0.05)
+    import numpy as np
+    import tifffile
+
+    tifffile.imwrite(
+        psf_map_files[561],
+        np.full((5, 4, 4), 7.0, np.float32),
+        imagej=True,
+        metadata={"spacing": 0.1, "unit": "um"},
+    )
+    assert dc.ticket_decon_fingerprint(params) != dc.decon_params_fingerprint()
+
+
+def test_a_ticket_without_a_map_never_matches_a_map_fingerprint(
+    tmp_path, psf_map_files
+):
+    """The classic ticket renders as before, so with a map on it is stale."""
+    from opym import decon_config as dc
+
+    ref = _write_psf(tmp_path / "default.tif", 0.1)
+    classic = {
+        "run_decon": True,
+        "psf_path": str(ref),
+        "wiener_alpha": 0.2,
+        "otf_cum_thresh": 0.9,
+        "hann_win_bounds": [0.4, 1.0],
+        "damp_factor": 2.0,
+    }
+    assert dc.ticket_decon_fingerprint(classic) == "a0.2_o0.9_h0.4-1.0_d2"
+    assert dc.ticket_decon_fingerprint(classic) != dc.decon_params_fingerprint()
+
+
+def test_two_channel_map_ticket_carries_psf_paths_in_channel_order(
+    tmp_path, psf_map_files
+):
+    from opym import psf_map
+
+    ref = _write_psf(tmp_path / "default.tif", 0.1)
+    # a channel order that is NOT ascending wavelength
+    labels = ["mScarlet_561nm", "mNG_488nm"]
+    params = _map_deskew_params(tmp_path, labels, ref)
+    assert params["psf_paths"] == [
+        str(psf_map_files[561].resolve()),
+        str(psf_map_files[488].resolve()),
+    ]
+    assert params["psf_path"] == params["psf_paths"][0]
+    assert params["psf_ref"] == str(ref)
+    assert params["psf_map_sig"] == psf_map.psf_map_signature()
+    assert params["psf_wavelengths_nm"] == [561, 488]
+    assert params["dz_psf"] == 0.1  # one value for the whole ticket
+    assert params["channel_patterns"] == ["_C0_T", "_C1_T"]
+
+
+def test_one_channel_map_ticket_uses_the_mapped_psf(tmp_path, psf_map_files):
+    ref = _write_psf(tmp_path / "default.tif", 0.1)
+    params = _map_deskew_params(tmp_path, ["mScarlet_561nm"], ref)
+    assert params["psf_path"] == str(psf_map_files[561].resolve())
+    assert params["psf_paths"] == [params["psf_path"]]
+    assert params["psf_wavelengths_nm"] == [561]
+
+
+def test_unmapped_channel_stops_before_any_ticket(tmp_path, psf_map_files):
+    from opym.psf_map import PsfMapError
+
+    ref = _write_psf(tmp_path / "default.tif", 0.1)
+    with pytest.raises(PsfMapError, match="CF647_638nm"):
+        _map_deskew_params(tmp_path, ["mNG_488nm", "CF647_638nm"], ref)
+    assert not (tmp_path / "queue").exists() or not list(
+        (tmp_path / "queue").glob("*.json")
+    )
+
+
+def test_live_tickets_record_the_map_fields_only_when_given(tmp_path, psf_map_files):
+    ref = _write_psf(tmp_path / "default.tif", 0.1)
+    kw = {
+        "mask_store": tmp_path / "raw.zarr",
+        "levels": [tmp_path / "l0"],
+        "mip": tmp_path / "mip",
+        "decon_dir": tmp_path / "decon",
+        "z_step_um": 0.5,
+    }
+    plain = petakit.live_zarr_parameters(
+        tmp_path / "raw.zarr", 0, 1, psf_path=psf_map_files[561], **kw
+    )
+    assert not _MAP_FIELDS & set(plain)
+    mapped = petakit.live_zarr_parameters(
+        tmp_path / "raw.zarr",
+        0,
+        1,
+        psf_path=psf_map_files[561],
+        psf_ref=ref,
+        psf_map_sig="abcd1234",
+        psf_wavelengths_nm=[561],
+        **kw,
+    )
+    assert mapped["psf_ref"] == str(ref) and mapped["psf_map_sig"] == "abcd1234"
+    assert mapped["psf_wavelengths_nm"] == [561]
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_fused_pipeline_routes_refuse_more_than_one_distinct_psf(tmp_path, batch):
+    a = _write_psf(tmp_path / "a.tif", 0.1)
+    b = _write_psf(tmp_path / "b.tif", 0.1)
+    queue = tmp_path / "queue"
+    out = tmp_path / "out.tif"
+    if batch:
+
+        def submit(psfs):
+            return petakit.submit_pipeline_batch_job(
+                [{"shm_path": "/x", "output_file": str(out)}],
+                psfs,
+                0.5,
+                queue_dir=queue,
+            )
+    else:
+
+        def submit(psfs):
+            return petakit.submit_pipeline_job(
+                out, tmp_path / "shm", psfs, 0.5, queue_dir=queue
+            )
+
+    with pytest.raises(ValueError, match="ONE PSF"):
+        submit([a, b])
+    # one PSF, alone or repeated per channel, is unchanged
+    assert submit([a]).exists()
+    assert submit([a, a]).exists()
 
 
 # --------------------------------------------------------------------------

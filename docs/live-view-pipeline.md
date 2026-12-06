@@ -115,6 +115,14 @@ and compile. The session warm-up (`<jobs>/live_warmup.json`) and the shared
 PSF cache (`<jobs>/psf_cache/`) make every timepoint after that cost what a
 steady one does.
 
+**Per-channel PSF.** With `OPYM_DECON_PSF_MAP` set (README, "Environment
+variables") each channel is resolved from its own label at SESSION_START: the
+TIFF lane's ticket carries one PSF per channel, the zarr lane's per-(t, c)
+tickets each carry their channel's PSF and its own cache under
+`<jobs>/psf_cache/`. A channel the map cannot serve stops the session from
+starting (logged at ERROR with the label). The warm-up spec holds channel 0's
+PSF only, so the other channels build their PSF cache on their first ticket.
+
 ## Key choices
 
 | Choice | Why | Rejected |
