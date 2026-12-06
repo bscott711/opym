@@ -240,6 +240,29 @@ def test_product_equals_the_production_writer(full_run):
     assert xml == (ref / "OME" / "METADATA.ome.xml").read_text()
 
 
+def _product_digest(store: Path) -> str:
+    """sha256 of every array's bytes, the root/series attributes and the OME-XML."""
+    import hashlib
+
+    h = hashlib.sha256()
+    for k, a in sorted(_arrays(store).items()):
+        h.update(k.encode() + str(a.shape).encode() + a.tobytes())
+    for rel in ("", "0", "1"):
+        h.update(json.dumps(_attrs(store, rel), sort_keys=True).encode())
+    h.update((store / "OME" / "METADATA.ome.xml").read_bytes())
+    return h.hexdigest()
+
+
+# The zarr path's product as written at f449f04 (before the TIFF input; T61): a
+# change here means zarr-raw products changed, which needs a ROUTE_VERSION bump.
+ZARR_PRODUCT_SHA256 = "cd43d6966a9738242dd4137a73df41aab85181e85b81ffe34405ca118c004e17"
+
+
+def test_zarr_product_is_unchanged_since_f449f04(full_run):
+    assert dl.ROUTE_VERSION == "once-d09-1"
+    assert _product_digest(full_run["out"]) == ZARR_PRODUCT_SHA256
+
+
 def test_product_metadata_conventions(full_run):
     out, res = full_run["out"], full_run["res"]
     root = _attrs(out)
