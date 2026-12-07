@@ -1,14 +1,18 @@
 # Ruff style: Compliant
 """Golden vector of the channel-alignment sidecar (schema version 1).
 
-`GOLDEN_ALIGNMENT` is a copy of channelaligner's
-`tests/test_core.py::test_golden_sidecar` (the file argus-desktop's tests also read):
-the cross-repo contract. A sidecar `<stem>.align.json` sits beside a viewer store;
-`opym.register.read_alignment` must return it unchanged and
-`opym.register.alignment_record` must produce exactly its keys, in this order. If a
-value has to change, the sidecar format changed: fix channelaligner, argus-desktop
-(`napari_open.py`), chimerax-ngff (`alignment.py`) and opym-dashboard
-(`viewer_links.py`) too.
+`GOLDEN_ALIGNMENT` is the cross-repo contract (argus-desktop's tests read the same
+file). A sidecar `<stem>.align.json` sits beside a viewer store;
+`opym.align.sidecar.read_alignment` must return it unchanged and
+`opym.align.sidecar.make_record` (`opym.register.alignment_record`) must produce
+exactly its keys, in this order. If a value has to change, the sidecar format
+changed: fix argus-desktop (`napari_open.py`), chimerax-ngff (`alignment.py`) and
+opym-dashboard (`viewer_links.py`) too.
+
+`PRIVATE_PATH_GOLDEN` pins the per-user private sidecar path (the fallback when the
+store's folder is not writable): `opym.align.sidecar.private_sidecar_path(store)`
+with `XDG_DATA_HOME=xdg_data_home` must equal `path`. Deployed readers compute the
+same formula (`<stem>-<sha256(realpath)[:12]>.align.json`), so it must not change.
 
 Numpy-free: plain JSON values.
 """
@@ -33,6 +37,13 @@ GOLDEN_ALIGNMENT = {
     "spread_um": [0.2, 0.2, 0.1],
     "created": "2026-10-26T12:00:00",
     "tool_version": "0.1.0",
+}
+
+PRIVATE_PATH_GOLDEN = {
+    "xdg_data_home": "/x",
+    # need not exist: the realpath of a missing path is itself
+    "store": "/mmfs1/scratch/lab/viewer/Cell_001_dsr.ome.zarr",
+    "path": "/x/chanalign/alignments/Cell_001_dsr-10c764dded7d.align.json",
 }
 
 

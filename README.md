@@ -90,6 +90,7 @@ neither is installed by this package.
 | `opym-live-trace` | `opym.stream.trace_report:main` | Where each timepoint spent its time, per hop. |
 | `opym-stream-watch` | `opym.stream.client:main` | Stream a local zarr store (acquisition-PC side). |
 | `opym-add-times` | `opym.add_times:main` | Write real per-volume acquisition times into existing processed stores (dry run unless `--apply`). |
+| `opym-align` | `opym.align.cli:main` | Manual channel alignment: `show STORE` opens napari with the alignment dock (needs napari and qtpy in the same environment: argus-desktop's napari runtime has them, and `tests/run_gui_tests.sh` builds such an env), `export STORE` writes the aligned copy from the saved sidecar (see "Channel registration"). |
 | `opym-register` | `opym.register:main` | Estimate the camera-to-camera shift of a processed store's channels and write it as the `<stem>.align.json` sidecar (dry run unless `--apply`; see "Channel registration"). |
 | `opym-receive-backfill` | `opym.stream.backfill_receiver:main` | Receive finished OME-Zarr acquisitions from the acquisition PC over SSH, verified by readback (see [docs/SSH_BACKFILL.md](docs/SSH_BACKFILL.md)). |
 | `opym-backfill-send` | `opym.stream.backfill_client:main` | Send finished acquisitions to `opym-receive-backfill`. This is the one sender; the rig runs it through a thin wrapper in pymmcore-gui. |
@@ -125,7 +126,7 @@ Golden vectors for them are in `opym.testing`, which the consumers' tests import
 | `opym.decon_config` | decon parameters, fingerprint, voxel constants | bioimaging, CORE |
 | `opym.psf_map` | the per-channel PSF map (`OPYM_DECON_PSF_MAP`): excitation-nm resolution of a channel label to its PSF, load-time checks, the content signature the decon fingerprint appends | bioimaging (via `opym.decon_config`) |
 | `opym.dealias_lane`, `dealias_tiff` | the once lane (`run_once_prod`, its record); its read-only OME-TIFF (MMStack) raw input `open_tiff_raw`: the crop and channel map from the directory PetaKit read, the z step from `AcqSettings.txt` only, a timepoint only when all its planes are on disk | bioimaging (once roll) |
-| `opym.register`, `opym.testing.align` | the alignment sidecar `<stem>.align.json` (channelaligner schema 1: `read_alignment`, `write_alignment`, `alignment_record`, `sidecar_path`) and the automatic estimator behind it; golden sidecar in `opym.testing.align` | channelaligner, argus-desktop, chimerax-ngff, opym-dashboard (read the sidecar) |
+| `opym.align`, `opym.register`, `opym.testing.align` | the alignment sidecar `<stem>.align.json` (schema 1: `opym.align.sidecar`), the store reader, shift, export, widget state and the napari dock (`opym.align.*`, `opym-align`), and the automatic estimator behind the sidecar (`opym.register`); golden sidecar in `opym.testing.align` | channelaligner, argus-desktop, chimerax-ngff, opym-dashboard (read the sidecar) |
 
 Heavier modules (`opym.stream.receiver`, `local_gpu_worker`, `petakit`, `discovery`, `live_view`) need the `server` extra
 or, for `live_view`, `stream`; bioimaging imports `petakit`, `discovery` and `stream.live`, and naparym-live and opym-viewer
@@ -417,10 +418,11 @@ opym-register --apply STORE [STORE ...]               # write <stem>.align.json 
   | `written`, `write_error` | the path written with `--apply`, else `null`; why it was not written |
 
 * **Result.** For each moving channel a (z, y, x) shift in micrometres, written to `<folder>/<stem>.align.json` for a store
-  `<stem>.ome.zarr`. This is the schema-1 sidecar the manual aligner (channelaligner) writes, with `method: "phase_xcorr"`, so
-  a manual and an automatic result are interchangeable: napari, ChimeraX and `chanalign export` read either. The golden file
+  `<stem>.ome.zarr`. This is the schema-1 sidecar the manual aligner (`opym.align`, below; it replaces channelaligner) writes, with
+  `method: "phase_xcorr"`, so a manual and an automatic result are interchangeable: napari, ChimeraX and `opym-align export`
+  read either. The golden file
   is `opym.testing.align.GOLDEN_ALIGNMENT`. `opym.register` has `estimate_shift` (two volumes), `estimate_store`,
-  `alignment_record`, `read_alignment`, `write_alignment` and `sidecar_path`.
+  `alignment_record`, and re-exports `read_alignment`, `write_alignment` and `sidecar_path` from `opym.align.sidecar`.
 * **Sign.** The shift is what you ADD to the moving channel's positions to land it on the reference (a feature at `p` is drawn
   at `p + shift`): `scipy.ndimage.shift` and napari `layer.translate`. Channel 0 is the reference by default.
 * **Method.** Per timepoint (three, spread over the series, among those with every channel written): each channel is made
@@ -444,7 +446,7 @@ opym-register --apply STORE [STORE ...]               # write <stem>.align.json 
   `spread_um` the largest spread.
 * **Never over a hand-made result.** An existing sidecar with `method: "manual"` (or one that cannot be read) is not replaced
   unless `--force`; an earlier automatic one is. The file is written beside the store (atomically); when that folder is not
-  writable the command reports it, and does not use channelaligner's private per-user copy.
+  writable the command reports it, and does not use the manual aligner's private per-user copy.
 * **Limits.** A translation only (no rotation, scale or per-timepoint drift); an offset larger than `--max-shift-um` is refused
   rather than trusted. A pair with no signal above its background (flat, or noise with no tail) is refused as featureless;
   outside a shared fill, noise with a tail is refused by the NCC gate. Channels that image different structures can still share
@@ -474,7 +476,38 @@ opym-register --apply STORE [STORE ...]               # write <stem>.align.json 
     does not by itself show that the structure matched; the NCC gate (at least 0.15) rejects noise, not a shared footprint.
   * The gain gate is 0.02 from 1 fine voxel here; channelaligner uses 0.05 always. opym can accept a store that channelaligner
     refuses.
-  * A sidecar written beside the store is read before a user's private channelaligner file, so it takes precedence over one.
+  * A sidecar written beside the store is read before a user's private per-user file, so it takes precedence over one.
+  * Sparse, unrelated punctate channels can pass the gates: two independent 40-blob volumes (`tests/align_synth.blobs`, seeds 10
+    and 11) are judged reliable (shift (-9.45, 11.1, 20.25) voxels, NCC after 0.42), which channelaligner's estimator refused.
+    `tests/test_align_widget.py::test_unrelated_sparse_blob_channels_are_not_applied` is a strict `xfail` that keeps the gap
+    visible; the gates themselves are unchanged.
+
+### Manual alignment: `opym.align` and `opym-align`
+
+`opym.align` is where everything that lines up the channels of a processed store lives (it replaces the channelaligner
+repository; no other repo keeps a copy): `sidecar` (the schema-1 `<stem>.align.json`: locate, read, write, the private per-user
+file), `store` (the read-only store reader), `shift` (apply a shift), `export` (write an aligned copy), `model` (the state behind
+the dock, no Qt), `widget` (the napari dock) and `cli`. The estimator stays in `opym.register`. All but `widget` are in the light
+base; `widget` needs napari and qtpy (argus-desktop's napari runtime already has them, and `tests/run_gui_tests.sh` builds such an env).
+
+```
+opym-align show STORE [--level N]            # napari with the "Align channels" dock
+opym-align export STORE [--out PATH] [--snap]  # aligned copy from the saved sidecar
+```
+
+The dock: pick the reference and the channel to move, nudge X/Y/Z by a step (buttons or arrow keys, PgUp/PgDn; the step is a
+voxel, 0.5, 1 or 2 um, or any value), or press Estimate (runs `opym.register.estimate_store` off the GUI thread; "auto" backend,
+so numpy in a runtime without torch; a reliable result is applied, an unreliable one waits for "Apply anyway"). Nothing is
+written until Save alignment (beside the store, or the private per-user file when that folder is read-only); Export aligned copy
+saves first, then writes `<stem>_aligned.ome.zarr` and never changes the source. `opym.align.widget.attach(viewer, store, layers)`
+is the entry point other tools call (argus-desktop's napari opener); `show_layers(viewer, store, level)` builds simple layers.
+GUI tests need OpenGL: `tests/run_gui_tests.sh` (private Xvfb, software GL, an isolated napari 0.9.2 / zarr 3 environment).
+
+From `chanalign`: `chanalign show STORE` is `opym-align show STORE`; `chanalign export STORE` is `opym-align export STORE`;
+`chanalign estimate STORE [--save]` is `opym-register STORE [--apply]` (`--reference`, `--moving`, `--axes yx`, `--timepoints` as before); `import chanalign.sidecar / .store / .shift /
+.export / .model / .widget` is `import opym.align.<same name>` (the estimator is `opym.register`; `SidecarError` is now
+`opym.align.sidecar.AlignmentError`). Sidecar files, the private per-user folder and the `chanalign` attribute of an exported
+store are unchanged, so existing files keep working.
 
 ## The processed OME-Zarr store
 
