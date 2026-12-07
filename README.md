@@ -333,7 +333,88 @@ store and records it; it never changes pixels.
 opym-register STORE [STORE ...]                       # dry run: shift, confidence, reliable or refused
 opym-register --apply STORE [STORE ...]               # write <stem>.align.json beside each store
   [--reference N] [--moving N ...] [--axes zyx] [--timepoints 3] [--level L] [--max-shift-um 5.0] [--force]
+  [--backend auto|numpy|torch] [--device cuda:1|cpu] [--json]
 ```
+
+* **Backends and interpreter.** The estimate runs in numpy (the reference) or in torch on a CUDA GPU (`opym._register_torch`,
+  the same math; `import opym.register` never imports torch). `--backend` (default: `OPYM_REGISTER_BACKEND`, else `auto`):
+  `auto` uses the GPU when torch can run an FFT there and enough memory is free, else numpy; `numpy`; `torch` is torch on the
+  GPU if usable, else torch on the CPU. `--device cuda:1` or `cpu` pins the torch device (an invalid device string is an error of that store, exit code 1).
+  Which Python decides whether a GPU is used: GPU = `~/projects/science/bioimaging/.venv-once/bin/python -m opym.register` (torch cu128). `bioimaging/.venv` has a
+  cu126 torch with no kernels for the Blackwell GPUs, so there `auto` falls back to numpy (the same numbers at CPU speed) and
+  says so in `backend` and `notes`. The result names what ran: `backend` is `numpy`, `torch:cuda:0` or `torch:cpu`.
+* **Measured profile.** Store Cell_002 (fine level 209 x 729 x 379, 3 timepoints, 2 channels, all axes), dry run
+  `python -m opym.register --json` with no `CUDA_VISIBLE_DEVICES`, a fresh process each, 2026-12-07, on a shared machine (CPU
+  timings vary with its load). Seconds; every cell is a field of the run's `--json` output (`timings_s`) or of
+  `/usr/bin/time -v`:
+
+  | stage | numpy (`bioimaging/.venv`, CPU) | torch on GPU (`bioimaging/.venv-once`), first run | GPU, repeat run |
+  |---|---:|---:|---:|
+  | store open | 0.03 | 0.04 | 0.03 |
+  | setup (CUDA init and the device-memory check; 0 on numpy) | 0.00 | 0.22 | 0.22 |
+  | read (zarr, 12 volumes, chunk-parallel; on GPU overlapped with compute) | 0.01 | 0.00 | 0.00 |
+  | preprocess (background, gaussian) | 12.22 | 0.45 | 0.45 |
+  | phase correlation (coarse + fine) | 14.53 | 0.21 | 0.22 |
+  | NCC gates | 8.11 | 0.03 | 0.03 |
+  | estimate total | 34.92 | 0.96 | 0.97 |
+  | process wall (interpreter start to exit) | 36.43 | 2.52 | 2.56 |
+
+  - Before this change the CLI took 23 to 44 s per store on the same four stores (numpy/scipy, 93 % of it the fine level). The
+    numpy path still gives bit-identical numbers; only its reads got faster. The numpy column used 331 % CPU (114.90 s user +
+    5.96 s system in 36.43 s wall, `time -v`): the filters and FFTs use several cores. That run is the `auto` fallback
+    of the cu126 venv: the process wall is 1.5 s above the estimate mainly because the check for kernels imports torch first.
+  - On the GPU the four stores take 2.38 to 2.56 s process wall (first and repeat runs; the page cache could not be dropped, so
+    a truly cold read was not measured) and the estimate itself 0.85 to 0.97 s. The other 1.5 s is interpreter start-up and
+    imports, `import torch` alone is 1.2 s, which every new process pays.
+  - The GPU result equals the numpy result: store 1 (Cell_002) the shifts are equal at full precision and the confidences differ
+    by at most 1.4e-9; stores 2 to 4 (Cell_008, WTcocktail_002, Gapvd1_Stim_003) equal the three printed decimals of the d5887f6 numpy
+    run, with the same reliable flags. An exact histogram median was tried and dropped: identical results, slower than the
+    sort on the GPU.
+  - **GPU memory.** What the GPU loses is torch's RESERVED peak (`gpu_peak_mb`) plus the CUDA context of the process. Reserved
+    peak on the four stores: 1966 to 2820 MiB (44 to 51 bytes per voxel of the fine level, 51.2 on Cell_002), of which
+    1787 to 2211 MiB is allocated (`gpu_alloc_peak_mb`, 40.2 bytes per voxel); the device's free memory drops by about 20 MiB more
+    than the reserved peak (Cell_002: 2842 against 2820). The context is 647 MiB bare and 721 MiB held after a full estimate
+    (nvidia-smi). So Cell_002 takes about 3.4 GiB (2820 + 647 to 721 MiB = 3467 to 3541 MiB) of the GPU while it runs, and a store at the 64 Mi-voxel
+    limit about 3.9 GiB (52 bytes x 64 Mi + 0.7 GiB). The reserved peak was 3782 MiB before the cached blocks were returned
+    after each volume's smoothing (`empty_cache`, 0.04 s per store). Everything is given back at exit.
+* **GPU choice and memory.** Only the command line chooses a GPU (never `import`; the library with `auto` uses torch's current
+  CUDA device, cuda:0 of the visible ones, with no load check): when `CUDA_VISIBLE_DEVICES` is unset, the backend is not
+  `numpy` and `--device` is not given, it sets `CUDA_DEVICE_ORDER=PCI_BUS_ID` (if unset, so nvidia-smi's index is CUDA's; not set when you give
+  `CUDA_VISIBLE_DEVICES` yourself, so your index keeps its meaning) and
+  asks `nvidia-smi --query-gpu=index,memory.free,utilization.gpu,compute_cap` (5 s limit), then sets `CUDA_VISIBLE_DEVICES`
+  to the GPU with the most free memory (tie: lower utilisation) before torch loads. It says so on stderr and in `device_name`.
+  A set `CUDA_VISIBLE_DEVICES` is respected; if nvidia-smi is missing or fails nothing is set. If the installed torch has no
+  kernels for the picked GPU (`torch.cuda.get_arch_list()` has no `sm_<major><minor-or-lower>` of the GPU's major and no older PTX, as with the cu126 torch on a
+  Blackwell GPU, sm_120) `auto` uses numpy without touching CUDA, so no CUDA context is made on the shared GPU, and notes
+  "torch build has no kernels for this GPU (sm_120); used numpy". The free-memory check wants 52 bytes x voxels of the fine
+  level x 1.25 plus 700 MiB for the context (the reserved peak, measured above); with less free the run uses numpy and notes
+  it. A CUDA out-of-memory error during the estimate (another process took the memory) frees the device and redoes that
+  store on numpy, with a note. The process holds the GPU only while it runs: it frees it on exit, so a service can run the
+  command once per request.
+* **JSON for callers without GPU libraries.** `<python> -m opym.register STORE [STORE ...] --json` (a subprocess; the caller
+  needs neither numpy, torch nor opym) prints exactly one JSON object on stdout and nothing else (the human report, warnings
+  and the GPU choice go to stderr; strict JSON, a non-finite number is `null`). It is a dry run unless `--apply`. A store that
+  cannot be read is `ok: false` with `error`, the other stores still run. Exit code: 0 every store estimated, every channel
+  reliable and (with `--apply`) written; 1 a channel refused, a store unreadable or a sidecar not replaced; 2 bad arguments.
+
+  | field | meaning |
+  |---|---|
+  | `schema` | `1` |
+  | `tool_version` | `opym <version>` |
+  | `stores[]` | one object per STORE, in order |
+  | `store` | the path as given |
+  | `ok`, `error` | estimated; else the reason (every field below is then `null`, `[]` or `{}`) |
+  | `reference`, `reference_label` | the reference channel |
+  | `axes`, `shape_zyx`, `voxel_um` | axes searched; level-0 shape and voxel size (um) |
+  | `notes` | what ran and why (fallbacks, nothing to register) |
+  | `channels[]` | one per moving channel: `channel`, `label`, `shift_um` (z, y, x), `spread_um`, `timepoints_used`, `ncc_before`, `ncc_after`, `reliable`, `reasons`, `shift_vox` (voxels of `level`), `confidence` (= `ncc_after`) |
+  | `record` | the schema-1 sidecar of the reliable channels (the dict `--apply` would write), `null` when none is reliable or the store failed; present with or without `--apply` |
+  | `backend`, `device_name` | what ran, e.g. `torch:cuda:0` and the GPU name with the nvidia-smi index the command chose; `numpy` and `null` on the CPU |
+  | `elapsed_s`, `timings_s` | wall seconds for the store; seconds per stage and total |
+  | `gpu_peak_mb`, `gpu_alloc_peak_mb` | peak torch reserved memory (MiB; what the GPU loses besides the CUDA context of about 0.65 to 0.7 GiB) and peak torch allocated memory; `null` off the GPU |
+  | `coarse_level`, `level` | pyramid levels used |
+  | `sidecar` | `{path, exists, method (of the file there, or null), blocker (why --apply would refuse without --force, or null)}`, describing the file after an `--apply` write |
+  | `written`, `write_error` | the path written with `--apply`, else `null`; why it was not written |
 
 * **Result.** For each moving channel a (z, y, x) shift in micrometres, written to `<folder>/<stem>.align.json` for a store
   `<stem>.ome.zarr`. This is the schema-1 sidecar the manual aligner (channelaligner) writes, with `method: "phase_xcorr"`, so
@@ -456,6 +537,7 @@ Read by opym's Python code (defaults in brackets):
 | `OPYM_LIVE_VIEW_ROOT` | Where live view stores and buffers live [`/dev/shm/opym_live_view`]. |
 | `OPYM_LIVE_VIEW_BITS` | Bit depth of the view buffers, `8` or `16` [`8`]. |
 | `OPYM_LIVE_QC` | `1`: write raw-projection sidecars for an external live QC service. |
+| `OPYM_REGISTER_BACKEND` | `opym-register` backend when `--backend` is not given: `auto`, `numpy` or `torch` [`auto`]. |
 | `OPYM_STREAM_STAGE_ROOT` | RAM-disk staging root. Unset: write straight to the declared `raw_root`. |
 | `OPYM_STREAM_STAGE_FLOOR_GB` | Free space the staging RAM disk keeps [`20`]. |
 | `OPYM_STREAM_DIRECT_BIND` | Extra direct endpoint, e.g. `tcp://<ip>:5556`. |
