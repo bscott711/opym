@@ -33,8 +33,8 @@ Review and plan: [docs/review/2026-11-review.md](docs/review/2026-11-review.md),
   `OPYM_SERVE_*` knobs, and `OPYM_BACKFILL_RAW_ROOTS` / `_SETTLE_SECONDS` for the backfill receiver.
   Full table: README "Environment variables".
 - Ports: 5555 receiver, 5556 backfill receiver (both loopback). Queues, leases and claims: `/dev/shm/petakit_jobs`.
-- Consumers (naparym-live, opym-dashboard, opym-viewer, CORE, pymmcore-gui, chimerax-ngff, cell-cinema, argus-desktop,
-  channelaligner) pin opym by SHA; bioimaging keeps the editable `../opym_local` path. A merged change reaches a consumer
+- Consumers (naparym-live, opym-dashboard, opym-viewer, CORE, pymmcore-gui, chimerax-ngff, cell-cinema, argus-desktop)
+  pin opym by SHA; bioimaging keeps the editable `../opym_local` path. A merged change reaches a consumer
   only when its pin is bumped and it is redeployed.
 
 ## Gotchas
