@@ -65,6 +65,15 @@ def assert_recovers(estimator, ref, mov, true_shift, tol=TOL_VOX):
     assert err <= tol + 1e-6, f"estimated {got}, injected {true_shift}, error {err:.3f}"
 
 
+@pytest.fixture(autouse=True)
+def _numpy_backend(monkeypatch):
+    """The numpy reference runs here, whatever the environment: the default backend
+    "auto" would make a CUDA context (and run on the GPU in a CUDA-capable venv). The
+    GPU is exercised by the `gpu`-marked tests of test_register_gpu.py, which pass
+    `backend` explicitly (the argument wins over the variable)."""
+    monkeypatch.setenv(register.BACKEND_ENV, "numpy")
+
+
 SHIFTS = [
     (3.0, 0.0, 0.0),
     (-3.0, 0.0, 0.0),
