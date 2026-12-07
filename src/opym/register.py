@@ -8,9 +8,13 @@
 STORE is a processed viewer store (``<base>/viewer/<leaf>_dsr.ome.zarr``). For each
 moving channel the (z, y, x) shift that lands it on the reference channel is
 estimated and, with ``--apply``, written to ``<stem>.align.json`` beside the store:
-the schema-1 sidecar the manual aligner (channelaligner) writes, so a manual and an
-automatic result are interchangeable. opym does not resample pixels; viewers apply
-the shift (napari translate, ChimeraX) and ``chanalign export`` writes an aligned copy.
+the schema-1 sidecar the manual aligner (``opym.align``) writes too, so a manual and
+an automatic result are interchangeable. The sidecar, the store reader and the
+aligned-copy export live in ``opym.align``; the names this module used to define
+(``read_alignment``, ``write_alignment``, ``sidecar_path``, ``AlignmentError``,
+``RECORD_KEYS``) are re-exported from there. opym does not resample pixels here;
+viewers apply the shift (napari translate, ChimeraX) and ``opym-align export`` writes
+an aligned copy.
 
 Sign: a shift is in micrometres (z, y, x), to ADD to the moving channel's positions
 so it lands on the reference (a feature at p is drawn at p + shift). This is
@@ -55,7 +59,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import itertools
 import json
 import math
 import os
@@ -64,16 +67,28 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import numpy as np
 
-from .store import LAYOUT_KEY, read_attrs, read_progress
+from .align.sidecar import (  # noqa: F401  (re-exported: the sidecar's home is opym.align)
+    METHOD_AUTO,
+    MODEL,
+    RECORD_KEYS,
+    SCHEMA_VERSION,
+    AlignmentError,
+    _replace_blocker,
+    make_record,
+    read_alignment,
+    sidecar_path,
+    tool_version,
+    write_alignment,
+)
+from .align.store import READ_THREADS, Store, read_volume
+from .align.store import choose_level as _choose_level
+from .store import read_progress
 
 AXES = ("z", "y", "x")
-SCHEMA_VERSION = 1
-METHOD = "phase_xcorr"
-MODEL = "translation"
+METHOD = METHOD_AUTO
 
 SIGMA_VOX = 1.0  # smoothing before correlating
 BACKGROUND_SD = 3.0  # background = median + this many robust sd of the nonzero voxels
@@ -91,7 +106,6 @@ GAIN_MIN_SHIFT_VOX = 1.0
 MIN_DIM = 8  # a volume needs at least this many voxels along every axis
 BACKENDS = ("auto", "numpy", "torch")
 BACKEND_ENV = "OPYM_REGISTER_BACKEND"
-READ_THREADS = 16  # chunk-parallel read of one volume: at most this many threads
 # Peak torch reserved memory per voxel of the fine level: measured 44 to 51.2 bytes on
 # the four real stores (what the GPU loses besides the CUDA context; the allocated
 # peak is 40.2); the check takes the worst.
@@ -101,30 +115,6 @@ GPU_MEMORY_MARGIN = 1.25  # free memory must be this much above the estimate
 # estimate on an RTX PRO 6000 Blackwell): added to the free-memory need. The probe has
 # usually made the context by then, so it is counted twice (the safe side).
 GPU_CONTEXT_BYTES = 700 * 2**20
-
-# The key set and order of the sidecar (channelaligner schema 1).
-RECORD_KEYS = (
-    "version",
-    "store",
-    "shape_zyx",
-    "voxel_um",
-    "reference",
-    "reference_label",
-    "moving",
-    "method",
-    "model",
-    "axes_used",
-    "timepoints_used",
-    "confidence",
-    "spread_um",
-    "created",
-    "tool_version",
-)
-_REQUIRED_KEYS = RECORD_KEYS[:7]
-
-
-class AlignmentError(ValueError):
-    """A sidecar that cannot be read, or must not be written."""
 
 
 @dataclass
@@ -613,58 +603,15 @@ def _estimate_levels(
 # --- stores ----------------------------------------------------------------------
 
 
-@dataclass
-class _Store:
-    path: str
-    arrays: list = field(repr=False)
-    names: list[str]
-    scales: list[list[float]]
-    labels: list[str]
-
-    @property
-    def n_t(self) -> int:
-        return self.arrays[0].shape[self.names.index("t")] if "t" in self.names else 1
-
-    @property
-    def n_c(self) -> int:
-        return len(self.labels)
-
-    def shape_zyx(self, level: int = 0) -> tuple[int, int, int]:
-        return tuple(int(n) for n in self.arrays[level].shape[-3:])
-
-    def voxel_um(self, level: int = 0) -> tuple[float, float, float]:
-        return tuple(float(v) for v in self.scales[level][-3:])
-
-    def volume(self, level: int, t: int, c: int) -> np.ndarray:
-        idx = [t if n == "t" else c if n == "c" else 0 for n in self.names[:-3]]
-        return _read_volume(self.arrays[level], tuple(idx))
+# The one store reader is opym.align.store; the old private names stay as aliases.
+_Store = Store
 
 
 def _read_volume(arr, idx: tuple) -> np.ndarray:
     """`np.asarray(arr[idx])` for the (z, y, x) volume at the leading index `idx`, read
-    chunk by chunk on a small thread pool (Blosc decoding releases the GIL; 4 to 5
-    times faster on a fine volume). The result is identical to the serial read. A
-    store without chunks, or with one chunk to read, is read serially."""
-    chunks = getattr(arr, "chunks", None)
-    shape = tuple(arr.shape[-3:]) if chunks is not None else ()
-    if chunks is None or len(shape) != 3:
-        return np.asarray(arr[idx])
-    grid = [
-        [slice(i, min(i + c, n)) for i in range(0, n, c)]
-        for n, c in zip(shape, chunks[-3:])
-    ]
-    tasks = list(itertools.product(*grid))
-    if len(tasks) <= 1:
-        return np.asarray(arr[idx])
-    out = np.empty(shape, dtype=arr.dtype)
-
-    def fetch(sl):
-        out[sl] = arr[idx + sl]
-
-    workers = max(1, min(READ_THREADS, len(tasks), os.cpu_count() or 1))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        list(pool.map(fetch, tasks))
-    return out
+    chunk by chunk on a small thread pool (`opym.align.store.read_volume`, with this
+    module's `ThreadPoolExecutor` and `READ_THREADS`)."""
+    return read_volume(arr, idx, pool=ThreadPoolExecutor, max_threads=READ_THREADS)
 
 
 def _read_plan(ts, reference, movers, coarse, fine) -> tuple[list, int]:
@@ -741,56 +688,13 @@ class _Prefetcher:
 def _open_store(path) -> _Store:
     """Open a processed store (layout 3, or a legacy store with multiscales at its
     root) read-only: its levels, per-level voxel size and channel labels."""
-    import zarr
-
-    path = Path(os.path.realpath(path))
-    attrs, base = read_attrs(path), path
-    if "multiscales" not in attrs:
-        if LAYOUT_KEY not in attrs:
-            raise ValueError(f"{path}: not a processed OME-Zarr store (no multiscales)")
-        base = path / "0"
-        attrs = read_attrs(base)
-        if "multiscales" not in attrs:
-            raise ValueError(f"{path}: no multiscales in series 0")
-    ms = attrs["multiscales"][0]
-    datasets = ms.get("datasets") or []
-    if not datasets:
-        raise ValueError(f"{path}: multiscales has no datasets")
-    arrays = [zarr.open_array(str(base / d["path"]), mode="r") for d in datasets]
-    ndim = arrays[0].ndim
-    axes = ms.get("axes")
-    if axes:
-        names = [(a["name"] if isinstance(a, dict) else str(a)).lower() for a in axes]
-    else:
-        names = list("tczyx"[-ndim:])
-    if len(names) != ndim or names[-3:] != ["z", "y", "x"]:
-        raise ValueError(f"{path}: axes {names} do not end in z, y, x")
-    scales = []
-    for d in datasets:
-        scale = [1.0] * ndim
-        coord = list(d.get("coordinateTransformations") or [])
-        coord += list(ms.get("coordinateTransformations") or [])
-        for tr in coord:
-            if tr.get("type") == "scale" and len(tr.get("scale", ())) == ndim:
-                scale = [s * float(v) for s, v in zip(scale, tr["scale"])]
-        scales.append(scale)
-    n_c = arrays[0].shape[names.index("c")] if "c" in names else 1
-    omero = attrs.get("omero") if isinstance(attrs.get("omero"), dict) else {}
-    entries = omero.get("channels") or []
-    labels = []
-    for c in range(n_c):
-        e = entries[c] if c < len(entries) and isinstance(entries[c], dict) else {}
-        labels.append(str(e.get("label") or f"channel {c}"))
-    return _Store(str(path), arrays, names, scales, labels)
+    return Store.open(path)
 
 
 def choose_level(shapes_zyx, max_voxels: int = FINE_VOXELS) -> int:
     """The finest pyramid level whose volume has at most `max_voxels` voxels (the
     coarsest level if none does)."""
-    for k, shape in enumerate(shapes_zyx):
-        if int(np.prod(shape, dtype=np.int64)) <= max_voxels:
-            return k
-    return len(shapes_zyx) - 1
+    return _choose_level(shapes_zyx, max_voxels)
 
 
 def spread_timepoints(candidates, n: int) -> list[int]:
@@ -1004,25 +908,7 @@ def estimate_store(
 # --- the sidecar -----------------------------------------------------------------
 
 
-def _tool_version() -> str:
-    try:
-        from importlib.metadata import version
-
-        return f"opym {version('opym')}"
-    except Exception:
-        return "opym unknown"
-
-
-def sidecar_path(store) -> Path:
-    """`<folder of the store>/<stem>.align.json`, stem = the store's name without
-    `.ome.zarr` / `.zarr` (the file channelaligner reads and writes)."""
-    real = Path(os.path.realpath(store))
-    name = real.name
-    for suffix in (".ome.zarr", ".zarr"):
-        if name.endswith(suffix):
-            name = name[: -len(suffix)]
-            break
-    return real.parent / f"{name}.align.json"
+_tool_version = tool_version  # the old private name
 
 
 def alignment_record(
@@ -1038,93 +924,21 @@ def alignment_record(
     if not chosen:
         raise ValueError("no channel to record")
     spread = np.max([c.spread_um for c in chosen], axis=0)
-    return {
-        "version": SCHEMA_VERSION,
-        "store": os.path.realpath(est.store),
-        "shape_zyx": [int(n) for n in est.shape_zyx],
-        "voxel_um": [float(v) for v in est.voxel_um],
-        "reference": int(est.reference),
-        "reference_label": est.reference_label,
-        "moving": [
-            {
-                "channel": int(c.channel),
-                "label": c.label,
-                "shift_um": [round(float(v), 4) for v in c.shift_um],
-            }
-            for c in chosen
-        ],
-        "method": METHOD,
-        "model": MODEL,
-        "axes_used": list(est.axes),
-        "timepoints_used": sorted({int(t) for c in chosen for t in c.timepoints_used}),
-        "confidence": round(min(c.ncc_after for c in chosen), 4),
-        "spread_um": [round(float(v), 4) for v in spread],
-        "created": created or time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        "tool_version": _tool_version(),
-    }
-
-
-def read_alignment(path) -> dict:
-    """The sidecar at `path` as a dict. Raises `AlignmentError` when the file is
-    unreadable, is not schema version 1, or lacks a required key."""
-    try:
-        with open(path, encoding="utf-8") as f:
-            rec = json.load(f)
-    except (OSError, ValueError) as e:
-        raise AlignmentError(f"{path}: unreadable alignment file ({e})") from e
-    if not isinstance(rec, dict) or rec.get("version") != SCHEMA_VERSION:
-        got = rec.get("version") if isinstance(rec, dict) else rec
-        raise AlignmentError(
-            f"{path}: alignment file version {got!r}, expected {SCHEMA_VERSION}"
-        )
-    missing = [k for k in _REQUIRED_KEYS if k not in rec]
-    if missing:
-        raise AlignmentError(f"{path}: alignment file lacks {', '.join(missing)}")
-    return rec
-
-
-def _replace_blocker(path: Path) -> str | None:
-    """Why the sidecar at `path` must not be replaced without `--force` (made by hand,
-    or unreadable), or None when it may be written."""
-    if not path.exists():
-        return None
-    try:
-        existing = read_alignment(path)
-    except AlignmentError as e:
-        return f"{e}; not replaced (use --force)"
-    if existing.get("method") == "manual":
-        return f"{path} was made by hand (method manual); not replaced (use --force)"
-    return None
-
-
-def write_alignment(store, record: dict, *, force: bool = False) -> Path:
-    """Write `record` as the sidecar of `store`, atomically (a temporary file, then
-    `os.replace`), and return its path.
-
-    An existing sidecar made by hand (`method: "manual"`), or one that cannot be
-    read, is never replaced unless `force`; an earlier automatic one is. Writes beside
-    the store only (no per-user fallback): an unwritable folder is an
-    `AlignmentError`.
-    """
-    if record.get("version") != SCHEMA_VERSION:
-        raise AlignmentError(f"record version {record.get('version')!r}, expected 1")
-    path = sidecar_path(store)
-    if not force:
-        why = _replace_blocker(path)
-        if why:
-            raise AlignmentError(why)
-    tmp = path.with_name(path.name + f".tmp{os.getpid()}")
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(record, f, indent=2)
-        os.replace(tmp, path)
-    except OSError as e:
-        tmp.unlink(missing_ok=True)
-        raise AlignmentError(f"cannot write {path}: {e}") from e
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
-    return path
+    return make_record(
+        store=est.store,
+        shape_zyx=est.shape_zyx,
+        voxel_um=est.voxel_um,
+        reference=est.reference,
+        reference_label=est.reference_label,
+        moving=[(c.channel, c.label, c.shift_um) for c in chosen],
+        method=METHOD,
+        axes_used=est.axes,
+        timepoints_used=[t for c in chosen for t in c.timepoints_used],
+        confidence=min(c.ncc_after for c in chosen),
+        spread_um=spread,
+        created=created,
+        tool=_tool_version(),
+    )
 
 
 # --- the command -----------------------------------------------------------------

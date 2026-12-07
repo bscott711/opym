@@ -139,10 +139,13 @@ and the opym release tag. Other docs point here for these SHAs.
   requirement is documented; nothing deleted.
 
 ## 10. Channel registration follow-ups
-- `opym-register` is run by hand. Open: a lane hook in bioimaging that runs it after a dataset finishes; channelaligner to
-  import `opym.register` instead of its own estimator (the sidecar schema now lives in opym and channelaligner, plus three
-  hand parsers in argus-desktop, chimerax-ngff and opym-dashboard). Nothing in the pipeline applies the shift beyond display
-  and `chanalign export`.
+- `opym-register` is run by hand. Open: a lane hook in bioimaging that runs it after a dataset finishes; the three hand parsers
+  of the sidecar in argus-desktop, chimerax-ngff and opym-dashboard. Nothing in the pipeline applies the shift beyond display and
+  `opym-align export`.
+- Done: the manual aligner moved into opym as `opym.align` (sidecar, store, shift, export, model, napari widget, `opym-align`),
+  replacing channelaligner; `opym.register` imports its sidecar and store from there. Open: the estimator gates accept unrelated
+  sparse-puncta channels (strict `xfail` in `tests/test_align_widget.py`); consumers (argus-desktop's napari opener) still pin
+  channelaligner until their pins move to a SHA that holds `opym.align`.
 
 ## Deferred (with reasons)
 - BF-04 (repair of mismatched copies): the fix is in the sender (`stream/backfill_client.py`) and is a design choice (resend the

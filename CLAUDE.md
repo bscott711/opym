@@ -39,6 +39,8 @@ Review and plan: [docs/review/2026-11-review.md](docs/review/2026-11-review.md),
 
 ## Gotchas
 
+- Channel alignment lives in `opym.align` (sidecar, store, shift, export, model, napari widget, `opym-align`); it replaces channelaligner.
+  GUI tests: `tests/run_gui_tests.sh` (Xvfb, software GL), not bare pytest.
 - Channel 2 is magenta everywhere (viewers, OME metadata, movies); never red-green.
 - opym is the source of truth for its contracts: other repos import them (`opym.stream.protocol`, `bfill`, `store`,
   `display`, `timeline`, `registry`, ...; table in README "Contract modules") instead of copying them. To change a contract,
