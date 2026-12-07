@@ -90,6 +90,7 @@ neither is installed by this package.
 | `opym-live-trace` | `opym.stream.trace_report:main` | Where each timepoint spent its time, per hop. |
 | `opym-stream-watch` | `opym.stream.client:main` | Stream a local zarr store (acquisition-PC side). |
 | `opym-add-times` | `opym.add_times:main` | Write real per-volume acquisition times into existing processed stores (dry run unless `--apply`). |
+| `opym-register` | `opym.register:main` | Estimate the camera-to-camera shift of a processed store's channels and write it as the `<stem>.align.json` sidecar (dry run unless `--apply`; see "Channel registration"). |
 | `opym-receive-backfill` | `opym.stream.backfill_receiver:main` | Receive finished OME-Zarr acquisitions from the acquisition PC over SSH, verified by readback (see [docs/SSH_BACKFILL.md](docs/SSH_BACKFILL.md)). |
 | `opym-backfill-send` | `opym.stream.backfill_client:main` | Send finished acquisitions to `opym-receive-backfill`. This is the one sender; the rig runs it through a thin wrapper in pymmcore-gui. |
 
@@ -124,6 +125,7 @@ Golden vectors for them are in `opym.testing`, which the consumers' tests import
 | `opym.decon_config` | decon parameters, fingerprint, voxel constants | bioimaging, CORE |
 | `opym.psf_map` | the per-channel PSF map (`OPYM_DECON_PSF_MAP`): excitation-nm resolution of a channel label to its PSF, load-time checks, the content signature the decon fingerprint appends | bioimaging (via `opym.decon_config`) |
 | `opym.dealias_lane`, `dealias_tiff` | the once lane (`run_once_prod`, its record); its read-only OME-TIFF (MMStack) raw input `open_tiff_raw`: the crop and channel map from the directory PetaKit read, the z step from `AcqSettings.txt` only, a timepoint only when all its planes are on disk | bioimaging (once roll) |
+| `opym.register`, `opym.testing.align` | the alignment sidecar `<stem>.align.json` (channelaligner schema 1: `read_alignment`, `write_alignment`, `alignment_record`, `sidecar_path`) and the automatic estimator behind it; golden sidecar in `opym.testing.align` | channelaligner, argus-desktop, chimerax-ngff, opym-dashboard (read the sidecar) |
 
 Heavier modules (`opym.stream.receiver`, `local_gpu_worker`, `petakit`, `discovery`, `live_view`) need the `server` extra
 or, for `live_view`, `stream`; bioimaging imports `petakit`, `discovery` and `stream.live`, and naparym-live and opym-viewer
@@ -321,6 +323,77 @@ plane) is used and the fallback is logged once per session; otherwise the volume
 The rig (pymmcore-gui, since PR #65) sends `timestamp = acq_first_s`; an older rig that sends milliseconds since run start still
 gets real times through `acq_first_s`. Deploy the receiver first, then the rig. Stores written before this keep relative
 time only. Golden FRAME headers are in `opym.testing.stream`.
+
+## Channel registration
+
+The two cameras of the rig see the same sample with a small offset. `opym-register` measures it on the processed viewer
+store and records it; it never changes pixels.
+
+```
+opym-register STORE [STORE ...]                       # dry run: shift, confidence, reliable or refused
+opym-register --apply STORE [STORE ...]               # write <stem>.align.json beside each store
+  [--reference N] [--moving N ...] [--axes zyx] [--timepoints 3] [--level L] [--max-shift-um 5.0] [--force]
+```
+
+* **Result.** For each moving channel a (z, y, x) shift in micrometres, written to `<folder>/<stem>.align.json` for a store
+  `<stem>.ome.zarr`. This is the schema-1 sidecar the manual aligner (channelaligner) writes, with `method: "phase_xcorr"`, so
+  a manual and an automatic result are interchangeable: napari, ChimeraX and `chanalign export` read either. The golden file
+  is `opym.testing.align.GOLDEN_ALIGNMENT`. `opym.register` has `estimate_shift` (two volumes), `estimate_store`,
+  `alignment_record`, `read_alignment`, `write_alignment` and `sidecar_path`.
+* **Sign.** The shift is what you ADD to the moving channel's positions to land it on the reference (a feature at `p` is drawn
+  at `p + shift`): `scipy.ndimage.shift` and napari `layer.translate`. Channel 0 is the reference by default.
+* **Method.** Per timepoint (three, spread over the series, among those with every channel written): each channel is made
+  float32, a background is subtracted (the median of its nonzero voxels plus 3 robust standard deviations of them, 1.4826 x
+  MAD; the zero fill outside a deskewed hull is not background, and the margin removes the positive half of the noise that a
+  dim pair would share inside the fill; a volume with no nonzero voxel keeps the plain median), it is clipped at 0 and
+  smoothed (gaussian, 1 voxel). The two volumes are
+  registered by 3-D phase cross-correlation (upsample 20, no window) on a coarse pyramid level (the finest with at most 8 M
+  voxels per volume), then on a fine level (the finest with at most 64 M voxels): the fine moving volume is first moved by the
+  coarse estimate rounded to whole fine voxels, the residual is correlated (that fine correlation is the residual pass), and
+  the total is the whole part plus the residual. An
+  axis that is not searched (`--axes`) is max-projected away. The shift is the median over the timepoints and is in
+  micrometres, so it does not depend on the level; `--level L` (or a store small enough for one level) uses that one level for both steps, with one extra residual pass at that level. Max projections were
+  tried first and rejected: they read 0.5 to 1.4 um high in z on four real stores.
+* **Reliable, or refused.** A result is written only when all hold: the 3-D NCC (zero-mean normalised cross-correlation) of the
+  two channels after the shift (fine level, interior only) is at least 0.15; on each searched axis the coarse and the fine
+  estimate differ by at most 1 coarse voxel; no axis shifts by more than `--max-shift-um` (5 um); the shift varies by at most
+  1 um over the timepoints; and, when a shift is 1 fine voxel or more, the NCC rose by at least 0.02 (an already aligned pair
+  is not refused). A refused channel is reported with its reasons, never written, and makes the command exit 1. With several
+  moving channels the sidecar holds the reliable ones (the others keep no shift) with `confidence` the lowest NCC and
+  `spread_um` the largest spread.
+* **Never over a hand-made result.** An existing sidecar with `method: "manual"` (or one that cannot be read) is not replaced
+  unless `--force`; an earlier automatic one is. The file is written beside the store (atomically); when that folder is not
+  writable the command reports it, and does not use channelaligner's private per-user copy.
+* **Limits.** A translation only (no rotation, scale or per-timepoint drift); an offset larger than `--max-shift-um` is refused
+  rather than trusted. A pair with no signal above its background (flat, or noise with no tail) is refused as featureless;
+  outside a shared fill, noise with a tail is refused by the NCC gate. Channels that image different structures can still share
+  the zero fill of a deskewed product, and no gate was shown to catch every such case. The background margin (median plus 3
+  robust sd of the nonzero voxels) is what keeps a dim pair in a shared fill from reading about 0, and it holds only when the
+  in-hull background has MAD > 0 and is roughly Gaussian: (a) when more than half the nonzero voxels equal the median the MAD
+  is 0 and the margin is 0; (b) a skewed low-count background (Poisson, noise clipped at 0) leaves a shared noise tail. In both
+  cases a dim pair in a shared zero fill can still read near 0 and be reported reliable (0.05 for a true 4 voxels at confidence
+  0.89 in one synthetic case). Inside a fill, noise-only pairs are refused by the coarse/fine and spread gates on the default
+  all-axes path; a one-level or axis-subset run can return (0, 0, 0) as reliable. The four real stores have MAD 1 to 4 on both
+  channels. Sensitivity cost: content below about 3 robust sd above the nonzero median is discarded, so some dim pairs that
+  registered before are now refused (the safe direction). On synthetic pairs (true shift 4 voxels, zero-fill wedge, Gaussian
+  noise, pedestal 100 only, content peak / noise sd
+  200/10, 60/3, 60/10, 30/10) the result is recovered within 1 voxel or refused, never reliable and near 0; with only the
+  nonzero median subtracted, 200/10, 60/3 and 60/10 read 1.3, 1.3 and 0.05 voxel in z and were reported reliable. Nothing in the
+  pipeline applies the shift: the lanes still write unshifted pixels. Measured on four real stores (read only, coarse level 2,
+  fine level 1):
+  * `--axes` with a subset max-projects the axes it does not search, the method rejected above. `--axes z` was off the manual
+    z by +0.71 um (3.971 vs 3.264) on store 1, -0.49 (1.414 vs 1.904) and +1.12 (4.107 vs 2.992) on stores 2 and 3, and +0.41
+    (2.149 vs chanalign's 1.741) on store 4; it refused stores 2 (z varies by 1.07 um over the timepoints) and 3 (coarse and
+    fine levels disagree by 1.27 coarse voxel); use the default all-axes estimate.
+  * Accuracy. The all-axes z is within 0.25 um of three manual results (3.509 vs 3.264, 1.958 vs 1.904, 3.019 vs 2.992 um) and
+    within 0.11 um of chanalign's own estimate on store 4 (1.850 vs 1.741); all four are reliable. y and x are not validated
+    against a manual result (the manual files hold 0; the automatic estimate gives x up to 1.28 um). The estimate is pulled
+    toward zero when smooth structure runs off the edge of the data.
+  * `confidence` is the NCC after the shift and includes the footprint the two channels share (the zero fill), so a high value
+    does not by itself show that the structure matched; the NCC gate (at least 0.15) rejects noise, not a shared footprint.
+  * The gain gate is 0.02 from 1 fine voxel here; channelaligner uses 0.05 always. opym can accept a store that channelaligner
+    refuses.
+  * A sidecar written beside the store is read before a user's private channelaligner file, so it takes precedence over one.
 
 ## The processed OME-Zarr store
 
