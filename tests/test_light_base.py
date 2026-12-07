@@ -45,10 +45,12 @@ LIGHT_MODULES = [
     "opym.dealias_lane",
     "opym.dealias_tiff",
     "opym.store",
+    "opym.register",
     "opym.stream.live_status",
     "opym.testing",
     "opym.testing.display",
     "opym.testing.store",
+    "opym.testing.align",
     "opym.testing.readers",
     "opym.testing.stream",
 ]

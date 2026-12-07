@@ -11,6 +11,7 @@ The 2026-11 run that made opym the source of truth for the contracts other repos
 now `import opym...` and pin it by SHA; the mirrors are deleted. No version bump and no tag yet.
 
 ### Added
+- `opym.register` and `opym-register`: automatic camera-to-camera channel registration of a processed store (a (z, y, x) shift per moving channel by 3-D coarse-to-fine phase cross-correlation (the fine level correlates the residual after a whole-voxel pre-shift; one level gets an extra residual pass), the background the median of the nonzero voxels plus 3 robust sd of them (fill-aware: a deskew zero fill does not set it, and a dim pair in a shared fill with a Gaussian background no longer reads 0; not guaranteed for a quantised (MAD 0) or skewed low-count background, see the README Limits), with a reliability gate that includes coarse/fine agreement), written as the channelaligner schema-1 `<stem>.align.json` sidecar (`method: "phase_xcorr"`; a manual sidecar is never overwritten without `--force`); golden sidecar in `opym.testing.align`; both modules are in the light base.
 - Light base (#80, [ADR 0001](docs/adr/0001-light-base.md)): the install depends on numpy only; extras `stream`, `server`
   (everything the processing server runs, plus the previously undeclared `scipy`), `viewer`, `all`, `dev`. `opym` and
   `opym.stream` import lazily, so `import opym` works without the viewer stack (BF-12) and the contract modules import in
