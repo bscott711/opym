@@ -423,8 +423,10 @@ def submit_remote_deskew_job(
     z_stage_scan : bool, default False
         True if the sample stage physically moves in Z during acquisition.
         For standard galvo-scanned OPM this should be False.
-    reverse : bool, default False
-        Reverse the shear direction along the Z axis.
+    reverse : bool, default True
+        Reverse the shear direction along the Z axis. True is the handedness
+        this instrument's production uses (``opym.dealias_route``: tilt_sign=-1,
+        PetaKit reverse=true); False mirrors the shear and misses the beads.
     gpu_decon : bool, default False
         Use GPU for deconvolution (requires CUDA-capable GPU on the
         processing node).
