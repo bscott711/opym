@@ -129,6 +129,10 @@ packages = ["src/opym"]
 [tool.pytest.ini_options]
 # A bare `pytest` at the repo root must not collect stray root scripts.
 testpaths = ["tests"]
+# napari's pytest plugin (entry point `napari`, present in bioimaging's venv) imports numpy before
+# tests/conftest.py imports `matlab.engine`; the engine then fails (GLIBCXX_3.4.30 not found) and every
+# GPU test is unusable. Harmless where napari is not installed.
+addopts = "-p no:napari"
 
 [tool.ruff]
 target-version = "py310"

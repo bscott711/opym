@@ -99,6 +99,41 @@ def pytest_configure(config):
     )
 
 
+# --- GPU tests: skip by default, fail when explicitly asked for ------------
+# A GPU run that skips every test because MATLAB or the GPU is unusable looks
+# like a pass. GPU is "required" when `-m` is non-empty and a selected item
+# carries the `gpu` marker (so `-m gpu` fails loudly, while `-m "not gpu"` and a
+# bare `pytest` keep skipping), or when OPYM_REQUIRE_GPU=1 is set.
+GPU_REQUIRED = pytest.StashKey[bool]()
+
+
+def gpu_required(markexpr, selected_items, env=None) -> bool:
+    """True when the run explicitly asks for GPU tests. `selected_items` are
+    the items left after pytest's own `-m` deselection."""
+    env = os.environ if env is None else env
+    if (env.get("OPYM_REQUIRE_GPU") or "").strip() == "1":
+        return True
+    if not (markexpr or "").strip():
+        return False
+    return any(item.get_closest_marker("gpu") is not None for item in selected_items)
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config, items):
+    config.stash[GPU_REQUIRED] = gpu_required(config.getoption("markexpr"), items)
+
+
+def gpu_unusable(config, message: str):
+    """The MATLAB/GPU is unusable: fail when GPU tests were asked for, else skip."""
+    if config.stash.get(GPU_REQUIRED, False):
+        pytest.fail(
+            f"GPU tests were requested (-m with a gpu test selected, or "
+            f"OPYM_REQUIRE_GPU=1) but the GPU environment is unusable: {message}",
+            pytrace=False,
+        )
+    pytest.skip(message)
+
+
 def pytest_addoption(parser):
     parser.addoption(
         "--update-golden",
@@ -114,43 +149,49 @@ def update_golden(request):
 
 
 @pytest.fixture(scope="module")
-def matlab_engine():
+def matlab_engine(request):
     """Shared by every `-m gpu` regression test in this suite -- each
     importing test module gets its own freshly-started engine instance
     (pytest's "module" scope is per requesting module even when the fixture
     itself lives in conftest.py), matching the cost/lifetime this had
     before being deduplicated out of test_gpu_pipeline_regression.py.
+
+    Every "MATLAB/GPU unusable" outcome goes through `gpu_unusable`: a skip by
+    default, a failure when the run asked for GPU tests.
     """
+    config = request.config
     try:
         import matlab.engine
     except Exception as e:  # noqa: BLE001 - ImportError if the package is missing
         # entirely, but a bare OSError (missing GLIBCXX_3.4.30) if it's
         # installed but `module load matlab/R2024b` isn't active -- both
-        # mean "can't use MATLAB here," so both should skip, not error.
-        pytest.skip(
+        # mean "can't use MATLAB here".
+        gpu_unusable(
+            config,
             "matlab.engine not usable -- run with bioimaging's venv and "
-            f"`module load matlab/R2024b` active: {e}"
+            f"`module load matlab/R2024b` active: {e}",
         )
 
     try:
         eng = matlab.engine.start_matlab("-nodisplay")
     except Exception as e:  # noqa: BLE001 - report exact MATLAB engine error to the user
-        pytest.skip(
-            f"Could not start MATLAB engine (is `module load matlab/R2024b` active?): {e}"
+        gpu_unusable(
+            config,
+            f"Could not start MATLAB engine (is `module load matlab/R2024b` active?): {e}",
         )
 
     try:
         eng.gpuDevice(1, nargout=1)
     except Exception as e:  # noqa: BLE001
         eng.quit()
-        pytest.skip(f"No usable CUDA GPU for matlab.engine: {e}")
+        gpu_unusable(config, f"No usable CUDA GPU for matlab.engine: {e}")
 
     eng.addpath(str(OPYM_SRC_DIR), nargout=0)
     if eng.exist("XR_deskew_rotate_data_wrapper", "file", nargout=1) == 0:
         setup_m = PETAKIT_ROOT / "setup.m"
         if not setup_m.exists():
             eng.quit()
-            pytest.skip(f"PetaKit5D setup.m not found at {setup_m}")
+            gpu_unusable(config, f"PetaKit5D setup.m not found at {setup_m}")
         eng.run(str(setup_m), nargout=0)
     # After setup.m, as run_petakit_server.m does: setup.m prepends
     # PetaKit5D's own directories, so patches/ added before it lost to the

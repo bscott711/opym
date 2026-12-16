@@ -7,7 +7,10 @@ run_gpu_pipeline.m directly via matlab.engine, bypassing the JSON queue /
 watchdog entirely, since those are pure orchestration and not what this
 test protects: rotation angle, axis order, and channel/geometry parameters.
 
-Requirements to run (skipped automatically if unavailable):
+Requirements to run (skipped automatically if unavailable, unless GPU tests
+are asked for: with `-m gpu` (or any `-m` expression that selects a gpu test)
+or `OPYM_REQUIRE_GPU=1` an unusable MATLAB/GPU fails the tests instead, so a
+GPU run cannot pass by skipping everything):
 - A real CUDA GPU (uses gpuDevice(1)).
 - `module load matlab/R2024b` must already be active in the shell that
   launches pytest -- matlab.engine cannot pick up MATLAB's license/env
@@ -25,10 +28,11 @@ Regenerate golden references (only do this deliberately, e.g. once to
 establish a new intended baseline -- such as after the DeconIter 10->25
 correctness fix):
 
-    pytest -m gpu -p no:napari opym_local/tests/test_gpu_pipeline_regression.py --update-golden
+    pytest -m gpu opym_local/tests/test_gpu_pipeline_regression.py --update-golden
 
-(`-p no:napari`: napari's pytest plugin in bioimaging's venv imports numpy before
-`matlab.engine`, which makes every GPU test here skip.)
+(pyproject's pytest config sets `-p no:napari`: napari's pytest plugin in
+bioimaging's venv imports numpy before `matlab.engine`, which makes every GPU
+test here unusable.)
 """
 
 from __future__ import annotations

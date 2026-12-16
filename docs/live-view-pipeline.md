@@ -182,9 +182,10 @@ Known gaps:
   VRAM.
 - The paused path (the client's buffer overflows while the RAM disk stays
   full) is unit-tested only.
-- `test_deskew_only_regression` cannot pass until its own golden
-  (`tests/fixtures/golden/deskew_only_synthetic_golden.npy`) is generated and
-  committed; its first run writes the file and skips.
+- `test_deskew_only_regression` has its own committed golden
+  (`tests/fixtures/golden/deskew_only_synthetic_golden.npy`, made with
+  production's `reverse=True`); regenerate it with `--update-golden` on that one
+  test only.
 
 ## Measuring it
 
