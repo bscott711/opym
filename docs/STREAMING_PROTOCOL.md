@@ -493,7 +493,9 @@ send `RESUME`, wait for the `ACK`, then resend everything left in
 1. On a channel's first frame, creates
    `<raw_root>/<base_name>_<channel_names[i]>.ome.zarr` (under
    `OPYM_STREAM_STAGE_ROOT` instead, when set) — zarr v2, one
-   z-plane per chunk, plus a `z` coordinate array derived from `z_step_um`
+   z-plane per chunk, `p0` compressed with Blosc zstd level 1 (byte shuffle;
+   Argus's own choice, the acquisition writer's is uncompressed), plus a `z`
+   coordinate array derived from `z_step_um`
    (`opym.stream.rawmirror.create_channel_store`) — the same layout
    `opym.discovery` and `opym.metadata.parse_zarr_z_step_from_store` already
    read from a Globus-landed acquisition.
