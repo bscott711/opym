@@ -25,7 +25,10 @@ Regenerate golden references (only do this deliberately, e.g. once to
 establish a new intended baseline -- such as after the DeconIter 10->25
 correctness fix):
 
-    pytest -m gpu opym_local/tests/test_gpu_pipeline_regression.py --update-golden
+    pytest -m gpu -p no:napari opym_local/tests/test_gpu_pipeline_regression.py --update-golden
+
+(`-p no:napari`: napari's pytest plugin in bioimaging's venv imports numpy before
+`matlab.engine`, which makes every GPU test here skip.)
 """
 
 from __future__ import annotations

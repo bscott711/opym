@@ -102,11 +102,13 @@ and the opym release tag. Other docs point here for these SHAs.
   PROC-F2 and F5 in #104: F2, `submit_remote_deskew_job` refuses a PSF (`psf_path`/`psf_paths`, including a
   per-channel map) with `zarr_input=True` at submit ("force yxz for step B" is moot once refused); F5, every route resamples the PSF
   to the scan step `dz` (the fused `pipeline` route changed from `dz*sin(angle)`), pinned in `tests/test_psf_resample_step.py`.
-  manual: both GPU goldens move: the in-git `tests/fixtures/golden/synthetic_golden.npy` and, when `OPYM_REGRESSION_REAL_DATA_DIR`
-  is set, the out-of-git real-data `golden_output.npy` that `test_real_data_regression` compares against. Regenerate on a free GPU
-  (check `nvidia-smi` first; Argus GPUs are shared) with `module load matlab/R2024b` and
-  `pytest -m gpu tests/test_gpu_pipeline_regression.py --update-golden`, then commit the refreshed in-git golden. The batch
-  regression test has no stored golden (it compares against independent runs).
+  Both GPU goldens were regenerated on 2026-12-16 with the new resample step: the in-git `tests/fixtures/golden/synthetic_golden.npy`
+  and the out-of-git real-data `golden_output.npy` (the old one is kept beside it as `golden_output.pre-pr104.npy`). To regenerate:
+  free GPU (check `nvidia-smi` first; Argus GPUs are shared), `module load matlab/R2024b`, then
+  `pytest -m gpu -p no:napari tests/test_gpu_pipeline_regression.py --update-golden` (`-p no:napari`: bioimaging's venv has napari's
+  pytest plugin, which imports numpy before `matlab.engine` and makes every GPU test skip). The batch regression test has no stored
+  golden (it compares against independent runs). `test_deskew_only_matches_decon_included_peaks` fails with either golden: it
+  compares a (z, y, x) deskew-only volume with the (y, x, z) decon golden without matching the axes; not fixed here.
 - What: atomic ticket writes (PROC-F3); read the PSF z step and send `dz_psf` (PROC-F4); decide the PSF resample
   step for the `pipeline` route (PROC-F5); refuse `psf` with `zarr_input` (PROC-F2); skip-stale-DSR flag (PROC-F11);
   decon fingerprint covers all knobs and the PSF (PROC-F12); refuse to overwrite a complete processed store
