@@ -53,18 +53,33 @@ LOCK_STALE_S = 600.0
 FEATURES = ["blosc", "links", "plane_probe", "run_log", "marker_from"]
 
 # Store state words the server returns in an inventory reply.
-ABSENT, PARTIAL, MARKED, BUSY, CONFLICT = "absent", "partial", "marked", "busy", "conflict"
+ABSENT, PARTIAL, MARKED, BUSY, CONFLICT = (
+    "absent",
+    "partial",
+    "marked",
+    "busy",
+    "conflict",
+)
 
 _STORE_NAME = re.compile(r"^[\w.+\- ]+\.ome\.zarr$")
 _SAFE_PART = re.compile(r"^[\w.+\- ]+$")
 
 
-def pack(msg_type: bytes, session_id: str, header: dict[str, Any], payload: bytes | None = None) -> list[bytes]:
+def pack(
+    msg_type: bytes,
+    session_id: str,
+    header: dict[str, Any],
+    payload: bytes | None = None,
+) -> list[bytes]:
     import msgpack  # lazy: module import is numpy-only; needs the [stream] extra
 
     if msg_type not in _VALID:
         raise ValueError(f"unknown backfill message type {msg_type!r}")
-    parts = [msg_type, session_id.encode("utf-8"), msgpack.packb(header, use_bin_type=True)]
+    parts = [
+        msg_type,
+        session_id.encode("utf-8"),
+        msgpack.packb(header, use_bin_type=True),
+    ]
     if payload is not None:
         parts.append(payload)
     return parts
@@ -78,13 +93,20 @@ def unpack(parts: list[bytes]) -> tuple[bytes, str, dict[str, Any], bytes | None
     msg_type, sid, header, *rest = parts
     if msg_type not in _VALID:
         raise ValueError(f"unknown backfill message type {msg_type!r}")
-    return msg_type, sid.decode("utf-8"), msgpack.unpackb(header, raw=False), (rest[0] if rest else None)
+    return (
+        msg_type,
+        sid.decode("utf-8"),
+        msgpack.unpackb(header, raw=False),
+        (rest[0] if rest else None),
+    )
 
 
 def volume_digest(volume: np.ndarray) -> str:
     """SHA-256 of a volume's bytes in C order. Both ends compute it over the decoded
     array, so it is independent of how each side's chunks are compressed on disk."""
-    return hashlib.sha256(memoryview(np.ascontiguousarray(volume)).cast("B")).hexdigest()
+    return hashlib.sha256(
+        memoryview(np.ascontiguousarray(volume)).cast("B")
+    ).hexdigest()
 
 
 def manifest_digest(digests: dict[int, str]) -> str:
@@ -168,7 +190,11 @@ def meta_files(store: Path, main_rel: str) -> list[str]:
     for dirpath, dirnames, filenames in os.walk(store):
         d = Path(dirpath)
         if skip_dir is not None and d == skip_dir:
-            out += [(d / n).relative_to(store).as_posix() for n in filenames if n in (".zarray", ".zattrs")]
+            out += [
+                (d / n).relative_to(store).as_posix()
+                for n in filenames
+                if n in (".zarray", ".zattrs")
+            ]
             dirnames[:] = []  # chunk directories
             continue
         for n in filenames:
@@ -176,7 +202,11 @@ def meta_files(store: Path, main_rel: str) -> list[str]:
                 continue
             rel = (d / n).relative_to(store).as_posix()
             # a flat (`.`-separated) main array keeps its chunks beside its metadata
-            if main_rel in (".", "") and n not in (".zarray", ".zattrs", ".zgroup") and not n.startswith("."):
+            if (
+                main_rel in (".", "")
+                and n not in (".zarray", ".zattrs", ".zgroup")
+                and not n.startswith(".")
+            ):
                 if re.fullmatch(r"\d+([./]\d+)*", n):
                     continue
             out.append(rel)
@@ -221,7 +251,9 @@ def chunk_count_for_volume(store: Path, main_rel: str) -> tuple[int, int]:
 
 
 def expected_chunks_per_t(shape: list[int], chunks: list[int]) -> int:
-    return math.prod(math.ceil(s / c) for s, c in zip(shape[1:], chunks[1:], strict=True))
+    return math.prod(
+        math.ceil(s / c) for s, c in zip(shape[1:], chunks[1:], strict=True)
+    )
 
 
 def newest_mtime(store: Path, main_rel: str) -> float:

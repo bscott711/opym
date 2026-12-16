@@ -667,8 +667,7 @@ def _run_launch(cmd, tmp_path):
     env = {
         k: v
         for k, v in os.environ.items()
-        if k not in ("BASH_ENV", "ENV", "MODULEPATH")
-        and not k.startswith("BASH_FUNC_")
+        if k not in ("BASH_ENV", "ENV", "MODULEPATH") and not k.startswith("BASH_FUNC_")
     }
     env["PATH"] = "/usr/bin:/bin"
     return subprocess.run(
@@ -965,6 +964,7 @@ def test_a_walk_for_a_ticket_the_server_has_left_is_discarded(tmp_path):
     sup.tick()
     _claim(sup, "1", "job.json")
     release = []
+
     def spawn(fn):
         from concurrent.futures import Future
 

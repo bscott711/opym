@@ -145,11 +145,15 @@ def _run_pipeline(matlab_engine, tmp_path: Path, raw_volume: np.ndarray) -> np.n
     return _wait_for_zarr(out_zarr)
 
 
-def _compare_or_update(actual: np.ndarray, golden_path: Path, update_golden: bool) -> None:
+def _compare_or_update(
+    actual: np.ndarray, golden_path: Path, update_golden: bool
+) -> None:
     if update_golden or not golden_path.exists():
         golden_path.parent.mkdir(parents=True, exist_ok=True)
         np.save(golden_path, actual)
-        pytest.skip(f"Wrote golden reference to {golden_path} (--update-golden or first run).")
+        pytest.skip(
+            f"Wrote golden reference to {golden_path} (--update-golden or first run)."
+        )
 
     golden = np.load(golden_path)
 

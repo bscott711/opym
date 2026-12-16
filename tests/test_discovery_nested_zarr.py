@@ -45,6 +45,9 @@ def test_channel_labels_with_a_unit_group_under_the_sample_name(tmp_path):
     _store(exp / "Cell_001_mScarlet_561nm.ome.zarr")
     _store(exp / "Cell_002_GFP_488.ome.zarr")
 
-    found = {ds.dataset_key: len(ds.channel_zarr_paths) for ds in discover_leaf_datasets([tmp_path])}
+    found = {
+        ds.dataset_key: len(ds.channel_zarr_paths)
+        for ds in discover_leaf_datasets([tmp_path])
+    }
 
     assert found == {str(exp / "Cell_001"): 2, str(exp / "Cell_002"): 1}

@@ -187,33 +187,52 @@ def consolidate_to_ome_zarr(
     # docstring), so ordinary consumers that ignore axis semantics and just
     # trust physical array order (napari's builtin reader, plain zarr/dask)
     # still display/iterate it correctly.
-    ch_labels = channel_names if len(channel_names) == num_c else [f"C{c}" for c in all_c]
-    (out_path / ".zattrs").write_text(json.dumps({
-        "multiscales": [{
-            "version": "0.4",
-            "name": base_name,
-            "axes": [
-                {"name": "t", "type": "time",    "unit": "second"},
-                {"name": "c", "type": "channel"},
-                {"name": "z", "type": "space",   "unit": "micrometer"},
-                {"name": "y", "type": "space",   "unit": "micrometer"},
-                {"name": "x", "type": "space",   "unit": "micrometer"},
-            ],
-            "datasets": [{
-                "path": "0",
-                "coordinateTransformations": [{
-                    "type": "scale",
-                    "scale": [t_interval_s, 1.0, xy_pixel_um, xy_pixel_um, xy_pixel_um],
-                }],
-            }],
-        }],
-        "omero": {
-            "channels": [
-                {"label": name, "active": True, "color": col}
-                for name, col in zip(ch_labels, CHANNEL_COLORS)
-            ]
-        },
-    }, indent=2))
+    ch_labels = (
+        channel_names if len(channel_names) == num_c else [f"C{c}" for c in all_c]
+    )
+    (out_path / ".zattrs").write_text(
+        json.dumps(
+            {
+                "multiscales": [
+                    {
+                        "version": "0.4",
+                        "name": base_name,
+                        "axes": [
+                            {"name": "t", "type": "time", "unit": "second"},
+                            {"name": "c", "type": "channel"},
+                            {"name": "z", "type": "space", "unit": "micrometer"},
+                            {"name": "y", "type": "space", "unit": "micrometer"},
+                            {"name": "x", "type": "space", "unit": "micrometer"},
+                        ],
+                        "datasets": [
+                            {
+                                "path": "0",
+                                "coordinateTransformations": [
+                                    {
+                                        "type": "scale",
+                                        "scale": [
+                                            t_interval_s,
+                                            1.0,
+                                            xy_pixel_um,
+                                            xy_pixel_um,
+                                            xy_pixel_um,
+                                        ],
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+                "omero": {
+                    "channels": [
+                        {"label": name, "active": True, "color": col}
+                        for name, col in zip(ch_labels, CHANNEL_COLORS)
+                    ]
+                },
+            },
+            indent=2,
+        )
+    )
 
     link_type = "symlinks" if use_symlinks else "hardlinks"
     print(f"[consolidate] Done: {out_path} ({n_linked} chunks via {link_type})")
@@ -264,8 +283,11 @@ def run_pending_consolidations(base_dir: Path) -> int:
         expected = set(params.get("expected_zarrs", []))
         try:
             present = {
-                p.name for p in data_dir.iterdir()
-                if p.suffix == ".zarr" and p.is_dir() and not p.name.endswith(".ome.zarr")
+                p.name
+                for p in data_dir.iterdir()
+                if p.suffix == ".zarr"
+                and p.is_dir()
+                and not p.name.endswith(".ome.zarr")
             }
         except Exception as e:
             print(f"[consolidate] Cannot list {data_dir}: {e}")
@@ -283,6 +305,7 @@ def run_pending_consolidations(base_dir: Path) -> int:
         try:
             with open(log_path, "a") as log_fh:
                 import sys
+
                 _orig_stdout = sys.stdout
                 sys.stdout = _TeeWriter(sys.stdout, log_fh)
                 try:

@@ -7,6 +7,7 @@ not the rot90 one decon needs: the PSF must carry the same rot90 as the data (se
 bioimaging's `psf_tools/extract_bead_psf.py` (measured, rot90 applied) and its
 `psf_tools/synthetic_opm_psf.py` (synthetic OPM PSF).
 """
+
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -45,7 +46,7 @@ def generate_and_save_psf(wavelength_nm, out_path):
     y = (np.arange(target_y) - target_y // 2) * 0.136
     x = (np.arange(target_x) - target_x // 2) * 0.136
 
-    ZZ, YY, XX = np.meshgrid(z, y, x, indexing='ij')
+    ZZ, YY, XX = np.meshgrid(z, y, x, indexing="ij")
 
     # Apply OPM shear analytically.
     # We negate the tangent to reverse the slope and match the Master PSF.
@@ -53,8 +54,20 @@ def generate_and_save_psf(wavelength_nm, out_path):
     YY_unskewed = YY - ZZ * (-np.tan(theta))
 
     # Evaluate pure 3D Gaussian
-    skewed_psf = np.exp(-(XX**2 / (2 * sigma_x**2) + YY_unskewed**2 / (2 * sigma_y**2) + ZZ**2 / (2 * sigma_z**2)))
-    psf_data = np.exp(-(XX**2 / (2 * sigma_x**2) + YY**2 / (2 * sigma_y**2) + ZZ**2 / (2 * sigma_z**2)))
+    skewed_psf = np.exp(
+        -(
+            XX**2 / (2 * sigma_x**2)
+            + YY_unskewed**2 / (2 * sigma_y**2)
+            + ZZ**2 / (2 * sigma_z**2)
+        )
+    )
+    psf_data = np.exp(
+        -(
+            XX**2 / (2 * sigma_x**2)
+            + YY**2 / (2 * sigma_y**2)
+            + ZZ**2 / (2 * sigma_z**2)
+        )
+    )
 
     # Normalize
     skewed_psf = skewed_psf / np.max(skewed_psf)
@@ -66,23 +79,24 @@ def generate_and_save_psf(wavelength_nm, out_path):
     # Generate visualization
     fig, axes = plt.subplots(1, 3, figsize=(15, 5))
 
-    axes[0].imshow(np.max(psf_data, axis=0), cmap='magma')
-    axes[0].set_title(f'Unskewed XY MIP ({wavelength_nm}nm)')
-    axes[0].axis('off')
+    axes[0].imshow(np.max(psf_data, axis=0), cmap="magma")
+    axes[0].set_title(f"Unskewed XY MIP ({wavelength_nm}nm)")
+    axes[0].axis("off")
 
-    axes[1].imshow(np.max(skewed_psf, axis=0), cmap='magma')
-    axes[1].set_title('Skewed XY MIP')
-    axes[1].axis('off')
+    axes[1].imshow(np.max(skewed_psf, axis=0), cmap="magma")
+    axes[1].set_title("Skewed XY MIP")
+    axes[1].axis("off")
 
-    axes[2].imshow(np.max(skewed_psf, axis=2), cmap='magma')
-    axes[2].set_title('Skewed YZ MIP (showing shear)')
-    axes[2].axis('off')
+    axes[2].imshow(np.max(skewed_psf, axis=2), cmap="magma")
+    axes[2].set_title("Skewed YZ MIP (showing shear)")
+    axes[2].axis("off")
 
-    png_path = out_path.with_suffix('.png')
-    fig.savefig(png_path, bbox_inches='tight', dpi=150)
+    png_path = out_path.with_suffix(".png")
+    fig.savefig(png_path, bbox_inches="tight", dpi=150)
     plt.close(fig)
 
     print(f"✅ Saved: {out_path.name} and visualization")
+
 
 if __name__ == "__main__":
     out_dir = Path("/mmfs2/scratch/SDSMT.LOCAL/bscott/DataUpload/PSF")

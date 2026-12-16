@@ -117,7 +117,9 @@ def process_dataset(
                 print(f"  Info: 5D data detected (shape {shape}).")
                 T, Z, C, Y, X = shape
                 if max_timepoints is not None and max_timepoints < T:
-                    print(f"  Info: capping T={T} to {max_timepoints} real timepoint(s).")
+                    print(
+                        f"  Info: capping T={T} to {max_timepoints} real timepoint(s)."
+                    )
                     T = max_timepoints
             else:
                 raise ValueError(
@@ -456,7 +458,9 @@ def run_processing_job(
         # (confirmed live: a single-camera 'TZYX' file, no C axis at all,
         # has shape[-3] == its real Z size, misread as C and rejected with a
         # confusing "found C=31" that has nothing to do with channels).
-        with tifffile.TiffFile(read_file if read_file is not None else paths.base_file) as tif:
+        with tifffile.TiffFile(
+            read_file if read_file is not None else paths.base_file
+        ) as tif:
             series = tif.series[0]
             axes, shape = series.axes, series.shape
         if axes not in ("ZCYX", "TZCYX"):

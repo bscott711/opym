@@ -148,7 +148,9 @@ def find_channel_zarr_stores(leaf_dir: Path) -> list[Path]:
 # guessing wrong. Since 2026-10-22 the channel presets carry the unit
 # ("mNG_488nm"); without the optional "nm" those stores grouped under their
 # full name, not the sample name the live lane uses for the dataset folder.
-_ZARR_CHANNEL_SUFFIX_RE = re.compile(r"^(?P<prefix>.+)_(?P<channel>[A-Za-z]+)_(?P<wavelength>\d+)(?:nm)?$")
+_ZARR_CHANNEL_SUFFIX_RE = re.compile(
+    r"^(?P<prefix>.+)_(?P<channel>[A-Za-z]+)_(?P<wavelength>\d+)(?:nm)?$"
+)
 
 
 def parse_zarr_group_prefix(zarr_store: Path) -> str:
@@ -220,7 +222,9 @@ def walk_leaf_datasets(root: Path) -> Iterator[tuple[Path, str]]:
             # store, or into a sample's own output dir (`<prefix>/`: viewer,
             # qc, decon_stage, ...).
             prefixes = group_channel_zarr_stores(current)
-            dirnames[:] = [d for d in dirnames if not d.endswith(".zarr") and d not in prefixes]
+            dirnames[:] = [
+                d for d in dirnames if not d.endswith(".zarr") and d not in prefixes
+            ]
 
 
 def discover_leaf_datasets(roots: Sequence[Path]) -> list[LeafDataset]:
@@ -245,7 +249,9 @@ def discover_leaf_datasets(roots: Sequence[Path]) -> list[LeafDataset]:
                 if master_file is None:
                     continue
                 datasets.append(
-                    LeafDataset(root=root, leaf_dir=raw_dir, master_file=master_file, kind=kind)
+                    LeafDataset(
+                        root=root, leaf_dir=raw_dir, master_file=master_file, kind=kind
+                    )
                 )
             else:
                 # One raw directory can hold many independent samples --

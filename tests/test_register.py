@@ -156,9 +156,9 @@ def test_noise_pair_is_refused_with_a_reason():
     est = register.estimate_shift(a, b)
     assert not est.reliable
     # uniform noise has no tail above median + 3 robust sd: nothing is left
-    assert est.reasons and any(
-        "ncc" in r or "featureless" in r for r in est.reasons
-    ), est.reasons
+    assert est.reasons and any("ncc" in r or "featureless" in r for r in est.reasons), (
+        est.reasons
+    )
     # noise with a tail leaves isolated spikes that do not correlate
     g = lambda: 100.0 + 20.0 * rng.standard_normal(SHAPE)  # noqa: E731
     est = register.estimate_shift(g(), g())

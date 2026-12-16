@@ -42,7 +42,9 @@ SOURCE_OME_TIF = (
     "20260402_py_FLM_2XFyve_mSca_mem_NG/cell/cell_MMStack_Pos0.ome.tif"
 )
 TIMEPOINT = 0
-CHANNEL = 0  # raw channel index (one of the 2 cameras for this single-excitation acquisition)
+CHANNEL = (
+    0  # raw channel index (one of the 2 cameras for this single-excitation acquisition)
+)
 Y_SLICE = slice(800, 1056)  # 256px central-ish window
 X_SLICE = slice(800, 1056)
 
@@ -89,7 +91,9 @@ def run_pipeline(raw_volume: np.ndarray, out_dir: Path) -> np.ndarray:
     name_value_args = []
     for k, v in PIPELINE_KWARGS.items():
         name_value_args += [k, v]
-    eng.run_gpu_pipeline(str(shm_in), str(output_fn), str(PSF_PATH), *name_value_args, nargout=1)
+    eng.run_gpu_pipeline(
+        str(shm_in), str(output_fn), str(PSF_PATH), *name_value_args, nargout=1
+    )
     eng.quit()
 
     import time
@@ -106,7 +110,9 @@ def run_pipeline(raw_volume: np.ndarray, out_dir: Path) -> np.ndarray:
 def main():
     out_dir_str = os.environ.get("OPYM_REGRESSION_REAL_DATA_DIR")
     if not out_dir_str:
-        raise SystemExit("Set OPYM_REGRESSION_REAL_DATA_DIR to an output directory outside git.")
+        raise SystemExit(
+            "Set OPYM_REGRESSION_REAL_DATA_DIR to an output directory outside git."
+        )
     out_dir = Path(out_dir_str)
     out_dir.mkdir(parents=True, exist_ok=True)
 

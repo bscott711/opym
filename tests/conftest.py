@@ -135,7 +135,9 @@ def matlab_engine():
     try:
         eng = matlab.engine.start_matlab("-nodisplay")
     except Exception as e:  # noqa: BLE001 - report exact MATLAB engine error to the user
-        pytest.skip(f"Could not start MATLAB engine (is `module load matlab/R2024b` active?): {e}")
+        pytest.skip(
+            f"Could not start MATLAB engine (is `module load matlab/R2024b` active?): {e}"
+        )
 
     try:
         eng.gpuDevice(1, nargout=1)

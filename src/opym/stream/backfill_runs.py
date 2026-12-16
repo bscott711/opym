@@ -142,11 +142,17 @@ class RunRecords:
                 # what the receiver recorded itself survives the sender's copy
                 for key, st in (prev.get("stores") or {}).items():
                     if "argus" in st:
-                        doc.setdefault("stores", {}).setdefault(key, {})["argus"] = st["argus"]
+                        doc.setdefault("stores", {}).setdefault(key, {})["argus"] = st[
+                            "argus"
+                        ]
             else:
                 loaded = self._load(run_id)
                 if loaded is None:
-                    return {"kind": "run", "ok": False, "error": "unknown run (no start)"}
+                    return {
+                        "kind": "run",
+                        "ok": False,
+                        "error": "unknown run (no start)",
+                    }
                 doc = loaded
                 if op == "store":
                     key = str(header.get("key", ""))
@@ -166,14 +172,26 @@ class RunRecords:
             self._docs[run_id] = doc
             self._save(doc)
         if op == "start":
-            logger.info("run %s from %s: %d store(s) planned%s", run_id, doc.get("client"),
-                        len(doc.get("plan") or []), " (dry run)" if doc.get("dry_run") else "")
+            logger.info(
+                "run %s from %s: %d store(s) planned%s",
+                run_id,
+                doc.get("client"),
+                len(doc.get("plan") or []),
+                " (dry run)" if doc.get("dry_run") else "",
+            )
         elif op == "end":
-            logger.info("run %s ended %s: %s", run_id, doc.get("state"), doc.get("counts"))
+            logger.info(
+                "run %s ended %s: %s", run_id, doc.get("state"), doc.get("counts")
+            )
         elif op == "store":
             entry = doc["stores"][str(header.get("key"))]
-            logger.info("run %s: %s -> %s%s", run_id, header.get("key"), entry.get("result"),
-                        f" ({entry['reason']})" if entry.get("reason") else "")
+            logger.info(
+                "run %s: %s -> %s%s",
+                run_id,
+                header.get("key"),
+                entry.get("result"),
+                f" ({entry['reason']})" if entry.get("reason") else "",
+            )
         return {"kind": "run", "ok": True}
 
     # ---- what only the receiver sees ----------------------------------------------------------
@@ -211,7 +229,9 @@ class RunRecords:
                     except (OSError, ValueError):
                         continue
                 if doc.get("state") not in ("planning", "running"):
-                    self._docs.pop(run_id, None)  # finished: no need to keep it in memory
+                    self._docs.pop(
+                        run_id, None
+                    )  # finished: no need to keep it in memory
                     continue
                 self._docs[run_id] = doc
                 seen = last_seen(doc)
@@ -221,6 +241,10 @@ class RunRecords:
                     doc["interrupted_during"] = doc.get("current")
                     self._save(doc)
                     marked += 1
-                    logger.warning("run %s: no word from the sender for %.0f min, marked interrupted (during %s)",
-                                   run_id, (now - seen) / 60, doc.get("current"))
+                    logger.warning(
+                        "run %s: no word from the sender for %.0f min, marked interrupted (during %s)",
+                        run_id,
+                        (now - seen) / 60,
+                        doc.get("current"),
+                    )
         return marked
