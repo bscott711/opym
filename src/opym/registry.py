@@ -290,7 +290,14 @@ class StatusRegistry:
                    ON CONFLICT(dataset_key) DO UPDATE SET
                        master_file = excluded.master_file,
                        has_legacy_decon = excluded.has_legacy_decon""",
-                (dataset_key, root, leaf_dir, master_file, int(has_legacy_decon), _now()),
+                (
+                    dataset_key,
+                    root,
+                    leaf_dir,
+                    master_file,
+                    int(has_legacy_decon),
+                    _now(),
+                ),
             )
 
     def set_triage(
@@ -348,7 +355,9 @@ class StatusRegistry:
                 (signal_flag, dataset_key),
             )
 
-    def set_master_file_fingerprint(self, dataset_key: str, fingerprint: str | None) -> None:
+    def set_master_file_fingerprint(
+        self, dataset_key: str, fingerprint: str | None
+    ) -> None:
         with self._cursor() as cur:
             cur.execute(
                 "UPDATE datasets SET master_file_fingerprint=? WHERE dataset_key=?",
@@ -380,7 +389,9 @@ class StatusRegistry:
             ).fetchone()
         return row[0] if row and row[0] else None
 
-    def set_decon_params(self, dataset_key: str, params_fingerprint: str | None) -> None:
+    def set_decon_params(
+        self, dataset_key: str, params_fingerprint: str | None
+    ) -> None:
         """Records a fingerprint of the OMW knobs (see
         `backfill.pipeline.decon_params_fingerprint`) this dataset's on-disk
         output was actually produced with -- the parameter-retune analog of
@@ -407,7 +418,9 @@ class StatusRegistry:
             ).fetchone()
         return row[0] if row and row[0] else None
 
-    def start_stage(self, dataset_key: str, stage: str, *, ticket_path: str | None = None) -> None:
+    def start_stage(
+        self, dataset_key: str, stage: str, *, ticket_path: str | None = None
+    ) -> None:
         with self._cursor() as cur:
             cur.execute(
                 """INSERT INTO stage_status (dataset_key, stage, status, started_at, ticket_path)
@@ -430,7 +443,9 @@ class StatusRegistry:
         error: str | None = None,
     ) -> None:
         if status not in ("done", "failed"):
-            raise ValueError(f"finish_stage status must be 'done' or 'failed', got {status!r}")
+            raise ValueError(
+                f"finish_stage status must be 'done' or 'failed', got {status!r}"
+            )
         with self._cursor() as cur:
             cur.execute(
                 """INSERT INTO stage_status
@@ -446,8 +461,15 @@ class StatusRegistry:
                            WHEN 'failed' THEN stage_status.consecutive_failures + 1
                            ELSE 0 END""",
                 (
-                    dataset_key, stage, status, _now(), _now(), output_path,
-                    ticket_path, error, 1 if status == "failed" else 0,
+                    dataset_key,
+                    stage,
+                    status,
+                    _now(),
+                    _now(),
+                    output_path,
+                    ticket_path,
+                    error,
+                    1 if status == "failed" else 0,
                 ),
             )
 
@@ -500,7 +522,9 @@ class StatusRegistry:
             cols = [c[0] for c in cur.description]
             return [dict(zip(cols, row)) for row in cur.fetchall()]
 
-    def gave_up_datasets(self, max_failures: int = MAX_STAGE_FAILURES) -> dict[str, list[str]]:
+    def gave_up_datasets(
+        self, max_failures: int = MAX_STAGE_FAILURES
+    ) -> dict[str, list[str]]:
         """{dataset_key: [stage, ...]} for every stage that is `failed` and
         has failed `max_failures` times in a row: the backfill stops
         retrying those datasets. The rows stay `failed` (the dashboard

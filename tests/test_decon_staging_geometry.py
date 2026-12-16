@@ -32,7 +32,9 @@ from opym.utils import orient_zyx_for_decon_tiff, orient_zyx_for_dsr
 
 # The production PSF. Skipped rather than failed when absent, so the suite
 # still runs off the cluster.
-PSF_PATH = Path("/mmfs2/scratch/SDSMT.LOCAL/bscott/DataUpload/PSF/20260910_averaged_psf.tif")
+PSF_PATH = Path(
+    "/mmfs2/scratch/SDSMT.LOCAL/bscott/DataUpload/PSF/20260910_averaged_psf.tif"
+)
 
 
 # --------------------------------------------------------------------------
@@ -54,7 +56,9 @@ def test_staged_tiff_page_order_is_nz_ny_nx():
     assert staged.shape == (z, x, y)
 
     matlab_view = (staged.shape[1], staged.shape[2], staged.shape[0])
-    assert matlab_view == (x, y, z), "MATLAB must see (ny=coverslip, nx=tilted, nz=scan)"
+    assert matlab_view == (x, y, z), (
+        "MATLAB must see (ny=coverslip, nx=tilted, nz=scan)"
+    )
 
 
 def test_staged_matches_orient_zyx_for_dsr():

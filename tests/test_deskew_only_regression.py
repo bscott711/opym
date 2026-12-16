@@ -89,7 +89,11 @@ def _wait_for_dsr_tif(dsr_dir: Path, timeout_s: float = 20.0) -> np.ndarray:
     """
     deadline = time.time() + timeout_s
     while time.time() < deadline:
-        candidates = [p for p in dsr_dir.glob("*.tif") if "MIP" not in p.name] if dsr_dir.is_dir() else []
+        candidates = (
+            [p for p in dsr_dir.glob("*.tif") if "MIP" not in p.name]
+            if dsr_dir.is_dir()
+            else []
+        )
         if candidates:
             try:
                 return tifffile.imread(candidates[0])
@@ -103,7 +107,9 @@ def _wait_for_dsr_tif(dsr_dir: Path, timeout_s: float = 20.0) -> np.ndarray:
     )
 
 
-def _run_deskew_only(matlab_engine, tmp_path: Path, raw_volume: np.ndarray) -> np.ndarray:
+def _run_deskew_only(
+    matlab_engine, tmp_path: Path, raw_volume: np.ndarray
+) -> np.ndarray:
     frame_path = tmp_path / "in.zarr"
     if frame_path.exists():
         shutil.rmtree(frame_path)
@@ -126,11 +132,15 @@ def _run_deskew_only(matlab_engine, tmp_path: Path, raw_volume: np.ndarray) -> n
     return _wait_for_dsr_tif(dsr_dir)
 
 
-def _compare_or_update(actual: np.ndarray, golden_path: Path, update_golden: bool) -> None:
+def _compare_or_update(
+    actual: np.ndarray, golden_path: Path, update_golden: bool
+) -> None:
     if update_golden or not golden_path.exists():
         golden_path.parent.mkdir(parents=True, exist_ok=True)
         np.save(golden_path, actual)
-        pytest.skip(f"Wrote golden reference to {golden_path} (--update-golden or first run).")
+        pytest.skip(
+            f"Wrote golden reference to {golden_path} (--update-golden or first run)."
+        )
 
     golden = np.load(golden_path)
 
@@ -152,7 +162,9 @@ def _compare_or_update(actual: np.ndarray, golden_path: Path, update_golden: boo
 def test_deskew_only_synthetic_regression(matlab_engine, tmp_path, update_golden):
     raw_volume = np.load(SYNTHETIC_RAW_PATH)
     actual = _run_deskew_only(matlab_engine, tmp_path, raw_volume)
-    _compare_or_update(actual, GOLDEN_DIR / "deskew_only_synthetic_golden.npy", update_golden)
+    _compare_or_update(
+        actual, GOLDEN_DIR / "deskew_only_synthetic_golden.npy", update_golden
+    )
 
 
 def test_deskew_only_matches_decon_included_peaks(matlab_engine, tmp_path):

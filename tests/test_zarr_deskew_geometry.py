@@ -59,7 +59,9 @@ def _matlab_permute(shape: tuple[int, ...], order: list[int]) -> tuple[int, ...]
     return tuple(shape[o - 1] for o in order)
 
 
-def _apply_input_axis_order(shape: tuple[int, ...], input_order: str) -> tuple[int, ...]:
+def _apply_input_axis_order(
+    shape: tuple[int, ...], input_order: str
+) -> tuple[int, ...]:
     """What XR_deskewRotateFrame.m does to a loaded frame (see its
     `input_order_mat` block): map, then permute unless already sorted.
     """
@@ -89,7 +91,10 @@ def test_zxy_is_self_inverse_so_the_mapping_quirk_cannot_bite():
     inverse, so the order we ship is immune to that trap."""
     order = _axis_order_mapping("zxy")
     assert order == [3, 2, 1]
-    assert _matlab_permute(tuple(_matlab_permute(MIRROR_SHAPE_ZYX, order)), order) == MIRROR_SHAPE_ZYX
+    assert (
+        _matlab_permute(tuple(_matlab_permute(MIRROR_SHAPE_ZYX, order)), order)
+        == MIRROR_SHAPE_ZYX
+    )
 
 
 def test_yxz_is_the_original_bug():
@@ -116,7 +121,10 @@ def test_ticket_declares_zxy_for_zarr_input(tmp_path):
     assert params["input_axis_order"] == "zxy"
     assert params["output_axis_order"] == "yxz"
     # The ticket's own string must survive the MATLAB-side mapping.
-    assert _apply_input_axis_order(MIRROR_SHAPE_ZYX, params["input_axis_order"]) == EXPECTED_YXZ
+    assert (
+        _apply_input_axis_order(MIRROR_SHAPE_ZYX, params["input_axis_order"])
+        == EXPECTED_YXZ
+    )
 
 
 def test_ticket_keeps_yxz_for_tiff_input(tmp_path):
@@ -132,8 +140,14 @@ def test_ticket_keeps_yxz_for_tiff_input(tmp_path):
 # --------------------------------------------------------------------------
 
 
-def dsr_output_size(ny: int, nx: int, nz: int, dz: float, xy_pixel_size: float = 0.136,
-                    skew_angle: float = 60.0) -> tuple[int, int, int]:
+def dsr_output_size(
+    ny: int,
+    nx: int,
+    nz: int,
+    dz: float,
+    xy_pixel_size: float = 0.136,
+    skew_angle: float = 60.0,
+) -> tuple[int, int, int]:
     """PetaKit5D's DSR output size for the galvo (objectiveScan=false) case,
     from patches/XR_deskewRotateFrame.m's `outSize`. Returned as the TIFF
     (pages, rows, cols) the pipeline actually writes.
@@ -212,8 +226,12 @@ def _make_store(path: Path, z_values=None, scale_placeholder=True) -> Path:
             {
                 "axes": [{"name": n} for n in "tzyx"],
                 "datasets": [
-                    {"path": "p0", "coordinateTransformations": [
-                        {"type": "scale", "scale": [1, 1, 1, 1]}]}
+                    {
+                        "path": "p0",
+                        "coordinateTransformations": [
+                            {"type": "scale", "scale": [1, 1, 1, 1]}
+                        ],
+                    }
                 ],
             }
         ]

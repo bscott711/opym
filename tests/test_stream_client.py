@@ -149,8 +149,15 @@ def test_sender_session_start_and_frame_land_in_raw_mirror(tmp_path, running_rec
     with StreamSender(endpoint, session_id="sess-a") as sender:
         sender.session_start(header)
         sender.send_frame(
-            {"t": 0, "c": 0, "frame_index": 0, "timestamp": 0.0, "camera_id": 0,
-             "shape_zyx": list(SHAPE_ZYX), "dtype": "uint16"},
+            {
+                "t": 0,
+                "c": 0,
+                "frame_index": 0,
+                "timestamp": 0.0,
+                "camera_id": 0,
+                "shape_zyx": list(SHAPE_ZYX),
+                "dtype": "uint16",
+            },
             vol,
         )
         sender.session_end("complete")
@@ -164,9 +171,14 @@ def test_sender_evicts_retry_buffer_as_acks_arrive(tmp_path, running_receiver):
     _, endpoint = running_receiver
     raw_root = tmp_path / "raw"
     header = {
-        "base_name": "cell2", "raw_root": str(raw_root), "dtype": "uint16",
-        "shape_zyx": list(SHAPE_ZYX), "num_timepoints": 3, "channels": [0],
-        "channel_names": ["C0"], "z_step_um": 0.3,
+        "base_name": "cell2",
+        "raw_root": str(raw_root),
+        "dtype": "uint16",
+        "shape_zyx": list(SHAPE_ZYX),
+        "num_timepoints": 3,
+        "channels": [0],
+        "channel_names": ["C0"],
+        "z_step_um": 0.3,
     }
     vol = np.zeros(SHAPE_ZYX, dtype=np.uint16)
 
@@ -174,8 +186,15 @@ def test_sender_evicts_retry_buffer_as_acks_arrive(tmp_path, running_receiver):
         sender.session_start(header)
         for t in range(3):
             sender.send_frame(
-                {"t": t, "c": 0, "frame_index": t, "timestamp": 0.0, "camera_id": 0,
-                 "shape_zyx": list(SHAPE_ZYX), "dtype": "uint16"},
+                {
+                    "t": t,
+                    "c": 0,
+                    "frame_index": t,
+                    "timestamp": 0.0,
+                    "camera_id": 0,
+                    "shape_zyx": list(SHAPE_ZYX),
+                    "dtype": "uint16",
+                },
                 vol,
             )
         assert sender.wait_for_all_acked(timeout_s=2.0)
@@ -191,9 +210,14 @@ def test_sender_resume_resends_unacked_frames(tmp_path, running_receiver):
     raw_root = tmp_path / "raw"
     session_id = "sess-resume-client"
     header = {
-        "base_name": "cell3", "raw_root": str(raw_root), "dtype": "uint16",
-        "shape_zyx": list(SHAPE_ZYX), "num_timepoints": 1, "channels": [0],
-        "channel_names": ["C0"], "z_step_um": 0.3,
+        "base_name": "cell3",
+        "raw_root": str(raw_root),
+        "dtype": "uint16",
+        "shape_zyx": list(SHAPE_ZYX),
+        "num_timepoints": 1,
+        "channels": [0],
+        "channel_names": ["C0"],
+        "z_step_um": 0.3,
     }
     vol = np.full(SHAPE_ZYX, 7, dtype=np.uint16)
 
@@ -202,8 +226,15 @@ def test_sender_resume_resends_unacked_frames(tmp_path, running_receiver):
     # Manually inject the frame into the retry buffer WITHOUT letting the
     # receiver's ack drain it, simulating a connection that dropped before
     # the ack made it back.
-    frame_header = {"t": 0, "c": 0, "frame_index": 0, "timestamp": 0.0, "camera_id": 0,
-                     "shape_zyx": list(SHAPE_ZYX), "dtype": "uint16"}
+    frame_header = {
+        "t": 0,
+        "c": 0,
+        "frame_index": 0,
+        "timestamp": 0.0,
+        "camera_id": 0,
+        "shape_zyx": list(SHAPE_ZYX),
+        "dtype": "uint16",
+    }
     sender_a._retry_buffer[0] = (frame_header, np.ascontiguousarray(vol).tobytes())
     sender_a.close()
 

@@ -92,6 +92,7 @@ all = [
 # Install with `uv pip install -e .[dev]`
 dev = [
     "bandit",
+    "lxml",
     "mypy",
     "pre-commit",
     "pytest",

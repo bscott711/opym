@@ -73,6 +73,8 @@ INDEX_TTL_S = 600.0
 _COUNT_WORKERS = 32
 # What the live stream's store tagging looks like (opym.stream.rawmirror).
 _STREAM_TAG = "opym"
+
+
 # Pixel-array .zarray keys that decide what the chunk files mean.
 def _same_bytes(have: bytes, data: bytes, rel: str) -> bool:
     """Equal on disk, or (for zarr's JSON metadata) the same document written with other spacing:
@@ -87,16 +89,26 @@ def _same_bytes(have: bytes, data: bytes, rel: str) -> bool:
         return False
 
 
-def _coordinate_chunk(dest: Path, rel: str, main_rel: str | None, files: list[dict]) -> bool:
+def _coordinate_chunk(
+    dest: Path, rel: str, main_rel: str | None, files: list[dict]
+) -> bool:
     """`rel` is a data chunk of a coordinate array (not the pixel array) whose layout the sender's
     `.zarray` matches. The live stream wrote its own z values (zero-based, the acquisition's are
     centred); the acquisition's replace them at commit, once the pixels have been read back."""
     parent = Path(rel).parent.as_posix()
-    if main_rel is None or parent in (".", main_rel) or parent.startswith(f"{main_rel}/") or Path(rel).name.startswith("."):
+    if (
+        main_rel is None
+        or parent in (".", main_rel)
+        or parent.startswith(f"{main_rel}/")
+        or Path(rel).name.startswith(".")
+    ):
         return False
     sent = next((f["data"] for f in files if f["rel"] == f"{parent}/.zarray"), None)
     try:
-        mine, theirs = json.loads((dest / parent / ".zarray").read_text()), json.loads(sent)
+        mine, theirs = (
+            json.loads((dest / parent / ".zarray").read_text()),
+            json.loads(sent),
+        )
     except (OSError, ValueError, TypeError):
         return False
     return all(mine.get(k) == theirs.get(k) for k in _PIXEL_KEYS)
@@ -117,13 +129,23 @@ def _benign_meta_diff(rel: str, have: bytes, data: bytes, main_rel: str | None) 
     name = Path(rel).name
     if name == ".zattrs":
         skip = ("opym",) if rel == ".zattrs" else ("_ARRAY_DIMENSIONS",)
-        return {k: v for k, v in mine.items() if k not in skip} == {k: v for k, v in theirs.items() if k not in skip}
+        return {k: v for k, v in mine.items() if k not in skip} == {
+            k: v for k, v in theirs.items() if k not in skip
+        }
     if name == ".zarray" and rel != f"{main_rel}/.zarray":
         return all(mine.get(k) == theirs.get(k) for k in _PIXEL_KEYS)
     return False
 
 
-_PIXEL_KEYS = ("shape", "chunks", "dtype", "compressor", "filters", "order", "dimension_separator")
+_PIXEL_KEYS = (
+    "shape",
+    "chunks",
+    "dtype",
+    "compressor",
+    "filters",
+    "order",
+    "dimension_separator",
+)
 DEFAULT_SETTLE_S = bfill.DEFAULT_SETTLE_S
 LOCK_STALE_S = bfill.LOCK_STALE_S
 # Requests in flight at once: slabs from every link, plus a control request or two.
@@ -158,33 +180,62 @@ class BackfillReceiver:
         if not self.raw_roots:
             raise ValueError(f"no raw roots allowed: set {_RAW_ROOTS_ENV}")
         env_settle = os.environ.get(_SETTLE_ENV)
-        self.settle_s = settle_seconds if settle_seconds is not None else float(env_settle or DEFAULT_SETTLE_S)
+        self.settle_s = (
+            settle_seconds
+            if settle_seconds is not None
+            else float(env_settle or DEFAULT_SETTLE_S)
+        )
         self.jobs_dir = jobs_dir
-        self.registry_path = Path(registry_path) if registry_path else (
-            Path(os.environ[_REGISTRY_ENV]) if os.environ.get(_REGISTRY_ENV) else None)
+        self.registry_path = (
+            Path(registry_path)
+            if registry_path
+            else (
+                Path(os.environ[_REGISTRY_ENV])
+                if os.environ.get(_REGISTRY_ENV)
+                else None
+            )
+        )
         self._index: dict[str, list[Path]] = {}
         self._index_at = float("-inf")
         self._adopted: dict[Path, dict[str, Any]] = {}
         self._have_cache: dict[Path, tuple[tuple, list[int], list[int]]] = {}
-        self._pool = ThreadPoolExecutor(max_workers=_COUNT_WORKERS, thread_name_prefix="bf-count")
+        self._pool = ThreadPoolExecutor(
+            max_workers=_COUNT_WORKERS, thread_name_prefix="bf-count"
+        )
         # Separate from `_pool`: a store's inspection waits on that pool's timepoint counts.
-        self._store_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="bf-store")
+        self._store_pool = ThreadPoolExecutor(
+            max_workers=8, thread_name_prefix="bf-store"
+        )
         # Requests; and, separately, run-record updates, kept in the order they came.
-        self._req_pool = ThreadPoolExecutor(max_workers=_REQUEST_WORKERS, thread_name_prefix="bf-req")
+        self._req_pool = ThreadPoolExecutor(
+            max_workers=_REQUEST_WORKERS, thread_name_prefix="bf-req"
+        )
         self._run_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="bf-run")
-        self._replies: queue.SimpleQueue[tuple[bytes, str, dict[str, Any]]] = queue.SimpleQueue()
+        self._replies: queue.SimpleQueue[tuple[bytes, str, dict[str, Any]]] = (
+            queue.SimpleQueue()
+        )
         self._inflight = 0
-        self._lock = threading.Lock()   # stats, the per-array write locks, the store index
+        self._lock = (
+            threading.Lock()
+        )  # stats, the per-array write locks, the store index
         self._write_locks: dict[Path, threading.Lock] = {}
         self._index_lock = threading.Lock()
         # Commit readback: whole volumes, ~190 MB each at today's run sizes; 8 at a time.
-        self._readback_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="bf-readback")
+        self._readback_pool = ThreadPoolExecutor(
+            max_workers=8, thread_name_prefix="bf-readback"
+        )
         self._started: dict[Path, float] = {}
-        self._answered: OrderedDict[str, threading.Event | dict[str, Any]] = OrderedDict()
-        self.runs = RunRecords(Path(runs_dir) if runs_dir else default_runs_dir(self.raw_roots))
+        self._answered: OrderedDict[str, threading.Event | dict[str, Any]] = (
+            OrderedDict()
+        )
+        self.runs = RunRecords(
+            Path(runs_dir) if runs_dir else default_runs_dir(self.raw_roots)
+        )
         self.host = socket.gethostname()
         self._pending_zattrs: dict[Path, bytes] = {}
-        self._pending_chunks: dict[Path, dict[str, bytes]] = {}   # coordinate chunks, replaced at commit
+        self._pending_chunks: dict[
+            Path, dict[str, bytes]
+        ] = {}  # coordinate chunks, replaced at commit
         self._arrays: dict[Path, zarr.Array] = {}
         self._main_rel_cache: dict[Path, str] = {}
         self._ctx = zmq.Context.instance()
@@ -203,12 +254,22 @@ class BackfillReceiver:
 
     def close(self) -> None:
         self._sock.close(0)
-        for pool in (self._req_pool, self._run_pool, self._readback_pool, self._store_pool, self._pool):
+        for pool in (
+            self._req_pool,
+            self._run_pool,
+            self._readback_pool,
+            self._store_pool,
+            self._pool,
+        ):
             pool.shutdown(wait=False)
 
     def run_forever(self) -> None:
-        logger.info("backfill receiver on %s, raw roots %s, run records in %s", self.endpoint,
-                    [str(r) for r in self.raw_roots], self.runs.runs_dir)
+        logger.info(
+            "backfill receiver on %s, raw roots %s, run records in %s",
+            self.endpoint,
+            [str(r) for r in self.raw_roots],
+            self.runs.runs_dir,
+        )
         while True:
             self._run_once(1000)
 
@@ -233,25 +294,49 @@ class BackfillReceiver:
         self.runs.sweep()
         return got
 
-    def _handle(self, identity: bytes, msg_type: bytes, sid: str, header: dict, payload: bytes | None) -> None:
+    def _handle(
+        self,
+        identity: bytes,
+        msg_type: bytes,
+        sid: str,
+        header: dict,
+        payload: bytes | None,
+    ) -> None:
         t0 = time.monotonic()
-        once = f"{header.get('client', '')}/{header['echo']}" if msg_type in _ONCE and header.get("echo") else None
+        once = (
+            f"{header.get('client', '')}/{header['echo']}"
+            if msg_type in _ONCE and header.get("echo")
+            else None
+        )
         first = self._claim(once) if once else None
         if once and first is not None:
-            logger.info("repeated %s request for %s answered from the first", _kind(msg_type), header.get("store"))
+            logger.info(
+                "repeated %s request for %s answered from the first",
+                _kind(msg_type),
+                header.get("store"),
+            )
             reply = dict(first)
         else:
             try:
                 reply = self._dispatch(msg_type, header, payload)
             except Exception as exc:  # noqa: BLE001 - one bad request must not stop the receiver
                 logger.exception("request failed")
-                reply = {"kind": _kind(msg_type), "ok": False, "error": f"server error: {exc}"}
+                reply = {
+                    "kind": _kind(msg_type),
+                    "ok": False,
+                    "error": f"server error: {exc}",
+                }
             if once:
                 self._remember(once, reply)
         took = time.monotonic() - t0
         if took > SLOW_REQUEST_S:
-            logger.warning("slow %s request: %.0f s (store %s, t %s)", _kind(msg_type), took,
-                           header.get("store") or header.get("leaf"), header.get("t"))
+            logger.warning(
+                "slow %s request: %.0f s (store %s, t %s)",
+                _kind(msg_type),
+                took,
+                header.get("store") or header.get("leaf"),
+                header.get("t"),
+            )
         try:
             reply.setdefault("live_active", self.live_active())
         except Exception:  # noqa: BLE001
@@ -276,7 +361,11 @@ class BackfillReceiver:
             seen.wait()
             with self._lock:
                 seen = self._answered.get(key)
-        return seen if isinstance(seen, dict) else {"ok": False, "error": "repeated request"}
+        return (
+            seen
+            if isinstance(seen, dict)
+            else {"ok": False, "error": "repeated request"}
+        )
 
     def _remember(self, key: str, reply: dict[str, Any]) -> None:
         with self._lock:
@@ -300,9 +389,13 @@ class BackfillReceiver:
 
     # ---- policy ----------------------------------------------------------------------------
     def live_active(self) -> bool:
-        return lanes.live_lease_active(self.jobs_dir) or lanes.warm_lease_active(self.jobs_dir)
+        return lanes.live_lease_active(self.jobs_dir) or lanes.warm_lease_active(
+            self.jobs_dir
+        )
 
-    def _dispatch(self, msg_type: bytes, header: dict, payload: bytes | None) -> dict[str, Any]:
+    def _dispatch(
+        self, msg_type: bytes, header: dict, payload: bytes | None
+    ) -> dict[str, Any]:
         if msg_type == bfill.BF_INVENTORY:
             return self._inventory(header)
         if msg_type == bfill.BF_META:
@@ -348,7 +441,11 @@ class BackfillReceiver:
         client = header.get("client", "")
         # Stores are inspected side by side (a folder of 150-timepoint runs took longer
         # than the sender's 180 s reply timeout one by one, 2026-10-24).
-        infos = list(self._store_pool.map(lambda sp: self._inspect_store(leaf / sp["name"], sp, client), specs))
+        infos = list(
+            self._store_pool.map(
+                lambda sp: self._inspect_store(leaf / sp["name"], sp, client), specs
+            )
+        )
         for spec, info in zip(specs, infos):
             if info["state"] == bfill.ABSENT:
                 info.update(self._elsewhere(leaf / spec["name"], spec))
@@ -366,11 +463,15 @@ class BackfillReceiver:
             return self._index
         self._index_at = time.monotonic()
         if self.registry_path is None or not self.registry_path.exists():
-            logger.info("no backfill registry: duplicates elsewhere on Argus are not checked")
+            logger.info(
+                "no backfill registry: duplicates elsewhere on Argus are not checked"
+            )
             self._index = {}
             return self._index
         try:
-            conn = sqlite3.connect(f"file:{self.registry_path}?mode=ro", uri=True, timeout=10)
+            conn = sqlite3.connect(
+                f"file:{self.registry_path}?mode=ro", uri=True, timeout=10
+            )
             try:
                 rows = conn.execute(
                     "SELECT master_file FROM datasets WHERE master_file LIKE '%.ome.zarr'"
@@ -404,7 +505,10 @@ class BackfillReceiver:
             # plane exists (2026-10-25: a cut-off copy with 4 of 301 planes counted as held,
             # so the sender sent nothing and the readback refused it every run).
             n, smallest = bfill.chunk_count_for_volume(dest, main_rel)
-            expected = math.prod(math.ceil(s / c) for s, c in zip(spec["shape"], spec["chunks"], strict=True))
+            expected = math.prod(
+                math.ceil(s / c)
+                for s, c in zip(spec["shape"], spec["chunks"], strict=True)
+            )
             return written if n == expected and smallest > 0 else []
         per_t = bfill.expected_chunks_per_t(spec["shape"], spec["chunks"])
         try:
@@ -412,7 +516,12 @@ class BackfillReceiver:
         except OSError:
             sig = None
         hit = self._have_cache.get(dest)
-        if sig is not None and hit and hit[0] == sig and set(written) <= set(hit[1]) | set(hit[2]):
+        if (
+            sig is not None
+            and hit
+            and hit[0] == sig
+            and set(written) <= set(hit[1]) | set(hit[2])
+        ):
             return [t for t in written if t in hit[1]]
 
         def complete(t: int) -> bool:
@@ -434,15 +543,29 @@ class BackfillReceiver:
                 continue
             main_rel = bfill.main_array_rel(path)
             meta = self._read_zarray(path, main_rel) if main_rel else None
-            if meta is None or any(list(meta.get(k) or []) != list(spec.get(k) or [])
-                                   for k in ("shape", "chunks")) or meta.get("dtype") != spec.get("dtype"):
+            if (
+                meta is None
+                or any(
+                    list(meta.get(k) or []) != list(spec.get(k) or [])
+                    for k in ("shape", "chunks")
+                )
+                or meta.get("dtype") != spec.get("dtype")
+            ):
                 continue
             marker = bfill.read_marker(path)
-            have = marker.get("written_t", []) if marker else self._complete_ts(path, main_rel, spec)
+            have = (
+                marker.get("written_t", [])
+                if marker
+                else self._complete_ts(path, main_rel, spec)
+            )
             found.append((path, main_rel, have, marker is not None))
         if not found:
             return {}
-        out: dict[str, Any] = {"elsewhere": [{"path": str(p), "have_t": h, "marked": m} for p, _r, h, m in found]}
+        out: dict[str, Any] = {
+            "elsewhere": [
+                {"path": str(p), "have_t": h, "marked": m} for p, _r, h, m in found
+            ]
+        }
         probe = spec.get("probe")
         if probe:
             t = int(probe["t"])
@@ -476,27 +599,49 @@ class BackfillReceiver:
         written = list(spec.get("written_t", []))
         marker = bfill.read_marker(dest)
         if marker and set(written) <= set(marker.get("written_t", [])):
-            return {"state": bfill.MARKED, "have_t": marker.get("written_t", []), "from": marker.get("from"),
-                    "renamed_from": marker.get("renamed_from")}
+            return {
+                "state": bfill.MARKED,
+                "have_t": marker.get("written_t", []),
+                "from": marker.get("from"),
+                "renamed_from": marker.get("renamed_from"),
+            }
         if main_rel is None:
             # a store directory with no pixel array yet: ours to create unless it is being written
-            return self._guard_busy(dest, None, client) or {"state": bfill.PARTIAL, "have_t": []}
+            return self._guard_busy(dest, None, client) or {
+                "state": bfill.PARTIAL,
+                "have_t": [],
+            }
         meta = self._read_zarray(dest, main_rel)
-        if (meta is not None and len(meta.get("shape") or []) < len(spec["shape"])
-                and (dest / bfill.LOCK_NAME).exists() and not (dest / ".zattrs").exists()):
+        if (
+            meta is not None
+            and len(meta.get("shape") or []) < len(spec["shape"])
+            and (dest / bfill.LOCK_NAME).exists()
+            and not (dest / ".zattrs").exists()
+        ):
             # A backfill stopped before the pixel array's own metadata landed (2026-10-25:
             # WT_Unstim_..._001_mScarlet was cut off after its `z` array): the largest array
             # here is a coordinate array, not a different run. Ours to finish.
-            return self._guard_busy(dest, None, client) or {"state": bfill.PARTIAL, "have_t": [],
-                                                            "backfill_started": True}
+            return self._guard_busy(dest, None, client) or {
+                "state": bfill.PARTIAL,
+                "have_t": [],
+                "backfill_started": True,
+            }
         if meta is not None and _is_one_timepoint_of(meta, spec):
             # The stream's own copy, tagged or (before it tagged its stores, Sept 2026) not:
             # only ever checked pixel for pixel, never written to.
             return self._inspect_single_volume(dest, main_rel, meta, spec, client)
-        if meta is None or list(meta.get("shape", [])) != list(spec["shape"]) or meta.get("dtype") != spec["dtype"] \
-                or list(meta.get("chunks", [])) != list(spec["chunks"]):
-            return {"state": bfill.CONFLICT, "reason": _array_difference(meta, spec),
-                    "argus_shape": (meta or {}).get("shape"), "argus_dtype": (meta or {}).get("dtype")}
+        if (
+            meta is None
+            or list(meta.get("shape", [])) != list(spec["shape"])
+            or meta.get("dtype") != spec["dtype"]
+            or list(meta.get("chunks", [])) != list(spec["chunks"])
+        ):
+            return {
+                "state": bfill.CONFLICT,
+                "reason": _array_difference(meta, spec),
+                "argus_shape": (meta or {}).get("shape"),
+                "argus_dtype": (meta or {}).get("dtype"),
+            }
         busy = self._guard_busy(dest, main_rel, client)
         if busy:
             return busy
@@ -510,8 +655,9 @@ class BackfillReceiver:
             out["backfill_started"] = True
         return out
 
-    def _inspect_single_volume(self, dest: Path, main_rel: str, meta: dict, spec: dict,
-                               client: str) -> dict[str, Any]:
+    def _inspect_single_volume(
+        self, dest: Path, main_rel: str, meta: dict, spec: dict, client: str
+    ) -> dict[str, Any]:
         """The PC saved a single volume as [z, y, x]; the live stream always writes
         [t, z, y, x], so its copy is [1, z, y, x]: the same bytes in the same order. It is
         "already on Argus" once its one timepoint is complete and, with the sender's probe,
@@ -519,19 +665,39 @@ class BackfillReceiver:
         busy = self._guard_busy(dest, main_rel, client)
         if busy:
             return busy
-        spec4 = {**spec, "shape": meta["shape"], "chunks": meta["chunks"], "written_t": [0]}
+        spec4 = {
+            **spec,
+            "shape": meta["shape"],
+            "chunks": meta["chunks"],
+            "written_t": [0],
+        }
         if not self._complete_ts(dest, main_rel, spec4):
-            return {"state": bfill.CONFLICT, "reason": "the live stream's copy of this single volume is "
-                                                         "incomplete (it is 4-D, the PC's 3-D)"}
+            return {
+                "state": bfill.CONFLICT,
+                "reason": "the live stream's copy of this single volume is "
+                "incomplete (it is 4-D, the PC's 3-D)",
+            }
         probe = spec.get("probe")
         if not probe:
-            return {"state": bfill.PARTIAL, "have_t": [], "stream_copy": True, "needs_probe": True}
+            return {
+                "state": bfill.PARTIAL,
+                "have_t": [],
+                "stream_copy": True,
+                "needs_probe": True,
+            }
         arr = zarr.open_array(str(bfill.array_dir(dest, main_rel)), mode="r")
         if not _probe_matches(arr, 0, probe):
-            return {"state": bfill.CONFLICT, "reason": "the live stream's copy of this single volume holds "
-                                                         "different data"}
-        return {"state": bfill.PARTIAL, "have_t": list(spec.get("written_t", [])), "stream_copy": True,
-                "single_volume_as_4d": True}
+            return {
+                "state": bfill.CONFLICT,
+                "reason": "the live stream's copy of this single volume holds "
+                "different data",
+            }
+        return {
+            "state": bfill.PARTIAL,
+            "have_t": list(spec.get("written_t", [])),
+            "stream_copy": True,
+            "single_volume_as_4d": True,
+        }
 
     def _main(self, dest: Path) -> str | None:
         """The store's pixel-array path, cached: finding it walks the store."""
@@ -550,7 +716,9 @@ class BackfillReceiver:
         except (OSError, ValueError):
             return None
 
-    def _guard_busy(self, dest: Path, main_rel: str | None, client: str) -> dict[str, Any] | None:
+    def _guard_busy(
+        self, dest: Path, main_rel: str | None, client: str
+    ) -> dict[str, Any] | None:
         """`busy` when something other than our own recent session is writing the store."""
         lock = dest / bfill.LOCK_NAME
         try:
@@ -558,17 +726,30 @@ class BackfillReceiver:
             owner = lock.read_text().strip()
         except OSError:
             lock_age, owner = None, ""
-        if lock_age is not None and lock_age < LOCK_STALE_S and owner and owner != client:
-            return {"state": bfill.BUSY, "reason": f"locked by another backfill session ({owner})"}
+        if (
+            lock_age is not None
+            and lock_age < LOCK_STALE_S
+            and owner
+            and owner != client
+        ):
+            return {
+                "state": bfill.BUSY,
+                "reason": f"locked by another backfill session ({owner})",
+            }
         if lock_age is not None and lock_age < LOCK_STALE_S:
             return None  # our own session, still going
         try:
-            newest = bfill.newest_mtime(dest, main_rel) if main_rel else dest.stat().st_mtime
+            newest = (
+                bfill.newest_mtime(dest, main_rel) if main_rel else dest.stat().st_mtime
+            )
         except OSError:
             return None
         if time.time() - newest < self.settle_s:
-            return {"state": bfill.BUSY, "reason": "written to within the last "
-                                                  f"{int(self.settle_s)} s (a transfer may still be running)"}
+            return {
+                "state": bfill.BUSY,
+                "reason": "written to within the last "
+                f"{int(self.settle_s)} s (a transfer may still be running)",
+            }
         return None
 
     def _touch_lock(self, dest: Path, client: str) -> None:
@@ -607,15 +788,27 @@ class BackfillReceiver:
         if dest.exists():
             busy = self._guard_busy(dest, self._main(dest), client)
             if busy:
-                return {"kind": "meta", "ok": False, "error": busy["reason"], "state": busy["state"]}
+                return {
+                    "kind": "meta",
+                    "ok": False,
+                    "error": busy["reason"],
+                    "state": busy["state"],
+                }
         tag = self._stream_tag(dest) if dest.exists() else None
         main_rel = self._main(dest) if dest.exists() else None
         self._touch_lock(dest, client)
         self._started[dest] = time.monotonic()
-        logger.info("receiving %s from %s%s", dest, client, " (completing the live stream's copy)" if tag else "")
+        logger.info(
+            "receiving %s from %s%s",
+            dest,
+            client,
+            " (completing the live stream's copy)" if tag else "",
+        )
         self.runs.note(header.get("run_id"), _run_key(header), state="receiving")
         marker = dest / bfill.MARKER_NAME
-        if marker.exists():  # about to modify a store that was marked complete: it is not, any more
+        if (
+            marker.exists()
+        ):  # about to modify a store that was marked complete: it is not, any more
             marker.unlink()
         for f in header.get("files", []):
             rel, data = f["rel"], f["data"]
@@ -623,40 +816,67 @@ class BackfillReceiver:
                 return {"kind": "meta", "ok": False, "error": f"unsafe path {rel!r}"}
             target = dest / rel
             if rel == ".zattrs":
-                if (target.exists() and not tag and not _same_bytes(target.read_bytes(), data, rel)
-                        and not _benign_meta_diff(rel, target.read_bytes(), data, main_rel)):
-                    return {"kind": "meta", "ok": False, "error": ".zattrs exists and differs", "state": bfill.CONFLICT}
-                self._pending_zattrs[dest] = data   # written last, at commit
+                if (
+                    target.exists()
+                    and not tag
+                    and not _same_bytes(target.read_bytes(), data, rel)
+                    and not _benign_meta_diff(rel, target.read_bytes(), data, main_rel)
+                ):
+                    return {
+                        "kind": "meta",
+                        "ok": False,
+                        "error": ".zattrs exists and differs",
+                        "state": bfill.CONFLICT,
+                    }
+                self._pending_zattrs[dest] = data  # written last, at commit
                 continue
             if target.exists():
                 if not _same_bytes(target.read_bytes(), data, rel):
                     if not tag:
-                        if _coordinate_chunk(dest, rel, main_rel, header.get("files", [])):
+                        if _coordinate_chunk(
+                            dest, rel, main_rel, header.get("files", [])
+                        ):
                             self._pending_chunks.setdefault(dest, {})[rel] = data
                             continue
                         if _benign_meta_diff(rel, target.read_bytes(), data, main_rel):
-                            bfill.atomic_write(target, data)   # the acquisition's own
+                            bfill.atomic_write(target, data)  # the acquisition's own
                             continue
-                        return {"kind": "meta", "ok": False, "error": f"{rel} exists and differs",
-                                "state": bfill.CONFLICT}
+                        return {
+                            "kind": "meta",
+                            "ok": False,
+                            "error": f"{rel} exists and differs",
+                            "state": bfill.CONFLICT,
+                        }
                     # The live stream's copy of this run: its pixel array must mean the same
                     # bytes; its other small files give way to the acquisition's own.
                     if main_rel and rel == f"{main_rel}/.zarray":
                         try:
-                            mine, theirs = json.loads(target.read_text()), json.loads(data)
+                            mine, theirs = (
+                                json.loads(target.read_text()),
+                                json.loads(data),
+                            )
                         except ValueError:
                             mine, theirs = None, {}
-                        if mine is None or any(mine.get(k) != theirs.get(k) for k in _PIXEL_KEYS):
-                            return {"kind": "meta", "ok": False, "state": bfill.CONFLICT,
-                                    "error": "the live stream's copy has a different pixel array"}
+                        if mine is None or any(
+                            mine.get(k) != theirs.get(k) for k in _PIXEL_KEYS
+                        ):
+                            return {
+                                "kind": "meta",
+                                "ok": False,
+                                "state": bfill.CONFLICT,
+                                "error": "the live stream's copy has a different pixel array",
+                            }
                         continue  # same pixels: keep it
                     bfill.atomic_write(target, data)
-                    self._adopted.setdefault(dest, {"session_id": tag["session_id"], "replaced": []})[
-                        "replaced"].append(rel)
+                    self._adopted.setdefault(
+                        dest, {"session_id": tag["session_id"], "replaced": []}
+                    )["replaced"].append(rel)
                 continue
             bfill.atomic_write(target, data)
             if tag:
-                self._adopted.setdefault(dest, {"session_id": tag["session_id"], "replaced": []})
+                self._adopted.setdefault(
+                    dest, {"session_id": tag["session_id"], "replaced": []}
+                )
         # Where the pixel array is may have changed (a store cut off before its .zarray landed
         # looked like its coordinate array was the pixel array): find it afresh.
         self._main_rel_cache.pop(dest, None)
@@ -674,17 +894,31 @@ class BackfillReceiver:
         return arr
 
     def _volume(self, header: dict, payload: bytes) -> dict[str, Any]:
-        base = {"kind": "volume", "store": header.get("store"), "t": header.get("t"), "z0": header.get("z0")}
+        base = {
+            "kind": "volume",
+            "store": header.get("store"),
+            "t": header.get("t"),
+            "z0": header.get("z0"),
+        }
         dest, err = self._store_dir(header)
         if err:
             self._count("rejected")
             return {**base, "ok": False, "error": err}
         if self.live_active():
             self._count("held")
-            return {**base, "ok": False, "hold": "live", "error": "live acquisition active"}
+            return {
+                **base,
+                "ok": False,
+                "hold": "live",
+                "error": "live acquisition active",
+            }
         main_rel = self._main(dest)
         if main_rel is None:
-            return {**base, "ok": False, "error": "store has no pixel array: send its metadata first"}
+            return {
+                **base,
+                "ok": False,
+                "error": "store has no pixel array: send its metadata first",
+            }
         arr = self._array(dest, main_rel)
         nz, shape_yx = int(header["nz"]), tuple(header["shape_yx"])
         if header.get("codec") == "blosc":
@@ -695,7 +929,12 @@ class BackfillReceiver:
             raw = payload
         slab = np.frombuffer(raw, dtype=np.dtype(arr.dtype)).reshape((nz, *shape_yx))
         if bfill.volume_digest(slab) != header.get("sha256"):
-            return {**base, "ok": False, "error": "digest mismatch in transit", "retry": True}
+            return {
+                **base,
+                "ok": False,
+                "error": "digest mismatch in transit",
+                "retry": True,
+            }
         t, z0 = int(header["t"]), int(header["z0"])
         lock = self._write_lock(bfill.array_dir(dest, main_rel), arr)
         if lock is None:
@@ -726,7 +965,12 @@ class BackfillReceiver:
         if err:
             return {**base, "ok": False, "error": err}
         if self.live_active():
-            return {**base, "ok": False, "hold": "live", "error": "live acquisition active"}
+            return {
+                **base,
+                "ok": False,
+                "hold": "live",
+                "error": "live acquisition active",
+            }
         main_rel = self._main(dest)
         if main_rel is None:
             return {**base, "ok": False, "error": "store has no pixel array"}
@@ -743,10 +987,20 @@ class BackfillReceiver:
         bad = [t for t, ok in zip(ts, self._readback_pool.map(matches, ts)) if not ok]
         readback_s = time.monotonic() - t0
         if bad:
-            logger.error("readback mismatch in %s: %d of %d timepoint(s) differ (first %s)", dest, len(bad), len(ts),
-                         bad[:5])
+            logger.error(
+                "readback mismatch in %s: %d of %d timepoint(s) differ (first %s)",
+                dest,
+                len(bad),
+                len(ts),
+                bad[:5],
+            )
             self.runs.note(run_id, key, state="readback mismatch", mismatch=bad[:20])
-            return {**base, "ok": False, "error": f"{len(bad)} volume(s) differ after readback", "mismatch": bad[:20]}
+            return {
+                **base,
+                "ok": False,
+                "error": f"{len(bad)} volume(s) differ after readback",
+                "mismatch": bad[:20],
+            }
         zattrs = header.get("root_zattrs") or self._pending_zattrs.get(dest)
         adopted = self._adopted.pop(dest, None)
         tag = self._stream_tag(dest)
@@ -789,25 +1043,48 @@ class BackfillReceiver:
             marker["coordinate_chunks_replaced"] = sorted(replaced)
         if run_id:
             marker["run_id"] = run_id
-        bfill.atomic_write(dest / bfill.MARKER_NAME, json.dumps(marker, indent=1).encode())
+        bfill.atomic_write(
+            dest / bfill.MARKER_NAME, json.dumps(marker, indent=1).encode()
+        )
         (dest / bfill.LOCK_NAME).unlink(missing_ok=True)
         self._pending_zattrs.pop(dest, None)
         self._arrays.pop(bfill.array_dir(dest, main_rel), None)
         self._main_rel_cache.pop(dest, None)
         self._count("commits")
         started = self._started.pop(dest, None)
-        gb = (arr.nbytes / max(arr.shape[0], 1) * len(ts) if arr.ndim >= 4 else arr.nbytes) / 1e9
-        logger.info("verified %s: %d timepoint(s), %.2f GB read back in %.0f s%s", dest, len(ts), gb, readback_s,
-                    f", {time.monotonic() - started:.0f} s since its metadata" if started else "")
-        self.runs.note(run_id, key, state="verified", verified_t=len(ts), readback_s=round(readback_s, 1))
-        return {**base, "ok": True, "verified": len(digests), "manifest_sha256": marker["manifest_sha256"]}
+        gb = (
+            arr.nbytes / max(arr.shape[0], 1) * len(ts) if arr.ndim >= 4 else arr.nbytes
+        ) / 1e9
+        logger.info(
+            "verified %s: %d timepoint(s), %.2f GB read back in %.0f s%s",
+            dest,
+            len(ts),
+            gb,
+            readback_s,
+            f", {time.monotonic() - started:.0f} s since its metadata"
+            if started
+            else "",
+        )
+        self.runs.note(
+            run_id,
+            key,
+            state="verified",
+            verified_t=len(ts),
+            readback_s=round(readback_s, 1),
+        )
+        return {
+            **base,
+            "ok": True,
+            "verified": len(digests),
+            "manifest_sha256": marker["manifest_sha256"],
+        }
 
 
 def _write_slab(arr: zarr.Array, t: int, z0: int, nz: int, slab: np.ndarray) -> None:
     if arr.ndim >= 4:
-        arr[t, z0:z0 + nz] = slab
+        arr[t, z0 : z0 + nz] = slab
     else:
-        arr[z0:z0 + nz] = slab
+        arr[z0 : z0 + nz] = slab
 
 
 def _run_key(header: dict) -> str:
@@ -830,9 +1107,16 @@ def _probe_matches(arr: zarr.Array, t: int, probe: dict) -> bool:
 def _is_one_timepoint_of(meta: dict, spec: dict) -> bool:
     """Argus's array is [1, *the sender's shape]: one timepoint of the same volume."""
     shape, chunks = list(meta.get("shape") or []), list(meta.get("chunks") or [])
-    want_shape, want_chunks = list(spec.get("shape") or []), list(spec.get("chunks") or [])
-    return (len(want_shape) == 3 and shape == [1, *want_shape] and chunks == [1, *want_chunks]
-            and meta.get("dtype") == spec.get("dtype"))
+    want_shape, want_chunks = (
+        list(spec.get("shape") or []),
+        list(spec.get("chunks") or []),
+    )
+    return (
+        len(want_shape) == 3
+        and shape == [1, *want_shape]
+        and chunks == [1, *want_chunks]
+        and meta.get("dtype") == spec.get("dtype")
+    )
 
 
 def _array_difference(meta: dict | None, spec: dict) -> str:
@@ -842,24 +1126,40 @@ def _array_difference(meta: dict | None, spec: dict) -> str:
     parts = []
     for key, label in (("shape", "shape"), ("chunks", "chunks"), ("dtype", "dtype")):
         mine, theirs = meta.get(key), spec.get(key)
-        if (list(mine or []) if key != "dtype" else mine) != (list(theirs or []) if key != "dtype" else theirs):
+        if (list(mine or []) if key != "dtype" else mine) != (
+            list(theirs or []) if key != "dtype" else theirs
+        ):
             parts.append(f"{label} on Argus {mine}, on the PC {theirs}")
     shape_a, shape_b = list(meta.get("shape") or []), list(spec.get("shape") or [])
-    if len(parts) == 1 and len(shape_a) == len(shape_b) >= 4 and shape_a[1:] == shape_b[1:]:
+    if (
+        len(parts) == 1
+        and len(shape_a) == len(shape_b) >= 4
+        and shape_a[1:] == shape_b[1:]
+    ):
         parts[0] += " (only the declared number of timepoints differs)"
-    elif len(parts) == 1 and len(shape_a) == len(shape_b) >= 4 and shape_a[0] == shape_b[0] \
-            and shape_a[2:] == shape_b[2:]:
+    elif (
+        len(parts) == 1
+        and len(shape_a) == len(shape_b) >= 4
+        and shape_a[0] == shape_b[0]
+        and shape_a[2:] == shape_b[2:]
+    ):
         parts[0] += " (only the number of z planes differs)"
     return "pixel array differs from the sender's: " + "; ".join(parts)
 
 
 def _kind(msg_type: bytes) -> str:
-    return {bfill.BF_INVENTORY: "inventory", bfill.BF_META: "meta", bfill.BF_VOLUME: "volume",
-            bfill.BF_COMMIT: "commit"}.get(msg_type, "error")
+    return {
+        bfill.BF_INVENTORY: "inventory",
+        bfill.BF_META: "meta",
+        bfill.BF_VOLUME: "volume",
+        bfill.BF_COMMIT: "commit",
+    }.get(msg_type, "error")
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
+    )
     with BackfillReceiver(raw_roots=_env_list(_RAW_ROOTS_ENV)) as receiver:
         receiver.run_forever()
 
