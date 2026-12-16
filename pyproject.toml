@@ -136,7 +136,8 @@ line-length = 88
 # The pre-commit pin (ruff 0.5.5) defaults to src = ["."]: without this it sees opym as a third-party
 # package and wants the blank line before `from opym import ...` removed.
 src = ["src", "tests"]
-extend-exclude = ["*.ipynb"]
+# .github/scripts holds a vendored copy of a file from another repo; it is not ours to lint.
+extend-exclude = ["*.ipynb", ".github/scripts"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP"]
