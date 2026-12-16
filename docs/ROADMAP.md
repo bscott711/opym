@@ -105,10 +105,12 @@ and the opym release tag. Other docs point here for these SHAs.
   Both GPU goldens were regenerated on 2026-12-16 with the new resample step: the in-git `tests/fixtures/golden/synthetic_golden.npy`
   and the out-of-git real-data `golden_output.npy` (the old one is kept beside it as `golden_output.pre-pr104.npy`). To regenerate:
   free GPU (check `nvidia-smi` first; Argus GPUs are shared), `module load matlab/R2024b`, then
-  `pytest -m gpu -p no:napari tests/test_gpu_pipeline_regression.py --update-golden` (`-p no:napari`: bioimaging's venv has napari's
-  pytest plugin, which imports numpy before `matlab.engine` and makes every GPU test skip). The batch regression test has no stored
-  golden (it compares against independent runs). `test_deskew_only_matches_decon_included_peaks` fails with either golden: it
-  compares a (z, y, x) deskew-only volume with the (y, x, z) decon golden without matching the axes; not fixed here.
+  `pytest -m gpu tests/test_gpu_pipeline_regression.py --update-golden` (pyproject's pytest config sets `-p no:napari`: bioimaging's
+  venv has napari's pytest plugin, which imports numpy before `matlab.engine` and makes every GPU test unusable; with `-m gpu` or
+  `OPYM_REQUIRE_GPU=1` an unusable MATLAB/GPU fails the tests instead of skipping them). The batch regression test has no stored
+  golden (it compares against independent runs). `test_deskew_only_matches_decon_included_peaks` was
+  failing with either golden: it ran deskew-only with `reverse=False` (production uses `reverse=True`) and compared a (z, y, x)
+  volume with the (y, x, z) decon golden; fixed (`reverse=True`, `transpose(1, 2, 0)`, 2-voxel tolerance) and its own golden committed.
 - What: atomic ticket writes (PROC-F3); read the PSF z step and send `dz_psf` (PROC-F4); decide the PSF resample
   step for the `pipeline` route (PROC-F5); refuse `psf` with `zarr_input` (PROC-F2); skip-stale-DSR flag (PROC-F11);
   decon fingerprint covers all knobs and the PSF (PROC-F12); refuse to overwrite a complete processed store

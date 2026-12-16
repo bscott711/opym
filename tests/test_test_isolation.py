@@ -73,3 +73,66 @@ def test_session_start_guard_raises(monkeypatch):
     monkeypatch.setenv("OPYM_LIVE_VIEW_ROOT", "/dev/shm/opym_live_view")
     with pytest.raises(pytest.UsageError):
         conftest._assert_no_production_paths()
+
+
+# --- GPU tests: skip by default, fail when asked for (conftest.gpu_required) ---
+
+
+class _Item:
+    def __init__(self, gpu: bool):
+        self._gpu = gpu
+
+    def get_closest_marker(self, name):
+        return object() if (self._gpu and name == "gpu") else None
+
+
+class _Config:
+    def __init__(self, markexpr="", required=None):
+        self._markexpr = markexpr
+        self.stash = pytest.Stash()
+        if required is not None:
+            self.stash[conftest.GPU_REQUIRED] = required
+
+    def getoption(self, name):
+        assert name == "markexpr"
+        return self._markexpr
+
+
+@pytest.mark.parametrize(
+    "markexpr, items, env, expected",
+    [
+        ("gpu", [_Item(True)], {}, True),  # -m gpu selects a gpu test
+        ("gpu or slow", [_Item(False), _Item(True)], {}, True),
+        ("not gpu", [_Item(False)], {}, False),  # CI: nothing gpu selected
+        ("", [_Item(True), _Item(False)], {}, False),  # bare pytest: skips stay
+        ("slow", [_Item(False)], {}, False),  # -m without any gpu item
+        ("", [_Item(False)], {"OPYM_REQUIRE_GPU": "1"}, True),  # explicit opt-in
+        ("not gpu", [_Item(False)], {"OPYM_REQUIRE_GPU": "1"}, True),
+        ("gpu", [_Item(True)], {"OPYM_REQUIRE_GPU": "0"}, True),  # -m still wins
+        ("", [_Item(True)], {"OPYM_REQUIRE_GPU": "0"}, False),
+    ],
+)
+def test_gpu_required(markexpr, items, env, expected):
+    assert conftest.gpu_required(markexpr, items, env) is expected
+
+
+def test_collection_hook_records_the_flag(monkeypatch):
+    monkeypatch.delenv("OPYM_REQUIRE_GPU", raising=False)
+    cfg = _Config("gpu")
+    conftest.pytest_collection_modifyitems(cfg, [_Item(True)])
+    assert cfg.stash[conftest.GPU_REQUIRED] is True
+    cfg = _Config("not gpu")
+    conftest.pytest_collection_modifyitems(cfg, [_Item(False)])
+    assert cfg.stash[conftest.GPU_REQUIRED] is False
+
+
+def test_unusable_gpu_skips_by_default():
+    for cfg in (_Config(), _Config(required=False)):
+        with pytest.raises(pytest.skip.Exception, match="no matlab"):
+            conftest.gpu_unusable(cfg, "no matlab")
+
+
+def test_unusable_gpu_fails_when_required():
+    with pytest.raises(pytest.fail.Exception, match="GLIBCXX_3.4.30") as exc:
+        conftest.gpu_unusable(_Config(required=True), "GLIBCXX_3.4.30 not found")
+    assert "OPYM_REQUIRE_GPU" in str(exc.value)

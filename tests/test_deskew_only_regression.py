@@ -39,19 +39,23 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures"
 GOLDEN_DIR = FIXTURES_DIR / "golden"
 SYNTHETIC_RAW_PATH = FIXTURES_DIR / "synthetic_raw_volume.npy"
 
-# varargin name-value pairs for XR_deskewRotateFrame -- deliberately mirrors
-# exactly what run_petakit_server.m's 'deskew' job-type branch passes to
-# XR_deskew_rotate_data_wrapper (see run_petakit_server.m ~line 531-555),
-# EXCEPT no psf/decon parameters are supplied at all -- decon is skipped by
-# never calling XR_decon_data_wrapper, not by a flag on this function (decon
-# isn't even a parameter of XR_deskewRotateFrame; it's architecturally a
-# separate, prior call chained by the server for the decon+DSR route).
+# varargin name-value pairs for XR_deskewRotateFrame -- mirrors what
+# run_petakit_server.m's 'deskew' job-type branch passes to
+# XR_deskew_rotate_data_wrapper (~line 746-792), EXCEPT no psf/decon
+# parameters are supplied at all -- decon is skipped by never calling
+# XR_decon_data_wrapper, not by a flag on this function (decon isn't even a
+# parameter of XR_deskewRotateFrame; it's architecturally a separate, prior
+# call chained by the server for the decon+DSR route).
+# `reverse` comes from the job ticket there, and production tickets carry
+# True (the `reverse=True` default of submit_remote_deskew_job,
+# src/opym/petakit.py; the live lanes read it the same way). The decon golden
+# (run_gpu_pipeline.m, Reverse true) uses the same handedness.
 XY_PIXEL_SIZE = 0.136
 DZ = 0.3
 DSR_KWARGS = dict(
     DSRDirName="DSR_nodecon",
     skewAngle=60.0,
-    reverse=False,
+    reverse=True,
     inputAxisOrder="yxz",
     outputAxisOrder="yxz",
     rotate=True,
@@ -184,10 +188,28 @@ def test_deskew_only_matches_decon_included_peaks(matlab_engine, tmp_path):
     actual = _run_deskew_only(matlab_engine, tmp_path, raw_volume)
     decon_golden = np.load(decon_golden_path)
 
+    # tifffile reads the deskew-only TIFF as (z, y, x); the decon golden is
+    # MATLAB's (y, x, z). Map the TIFF to (y, x, z): a pure transpose, no flips.
+    actual = actual.transpose(1, 2, 0)
+    assert actual.shape == decon_golden.shape, (
+        f"Deskew-only shape {actual.shape} (mapped to y, x, z) differs from the "
+        f"decon golden's {decon_golden.shape}."
+    )
+
+    # Measured with matched axes and reverse=True: argmax peaks differ by 0 in
+    # y and z and by 1-2 voxels in x (centroids: dy 0, dz <= 0.17,
+    # dx 1.38..1.46) -- decon itself shifts beads by about -0.61 raw z steps,
+    # which DSR maps to ~1.4 voxels in output x, so the two are not
+    # byte-comparable. reverse=False (the opposite handedness) misses by
+    # 35-106 voxels, so a 2-voxel tolerance still catches a handedness or
+    # axis regression. Beads are paired by sorted y (unique per bead).
     actual_peaks = _top_peak_coords(actual, N_TOP_PEAKS)
     decon_peaks = _top_peak_coords(decon_golden, N_TOP_PEAKS)
-    assert actual_peaks == decon_peaks, (
+    diffs = np.abs(np.array(actual_peaks) - np.array(decon_peaks))
+    print(f"per-bead |dy, dx, dz| (voxels): {diffs.tolist()}")
+    assert (diffs <= 2).all(), (
         f"No-decon peak locations {actual_peaks} differ from the decon-included "
-        f"golden's {decon_peaks} -- skipping decon should only affect sharpness, "
+        f"golden's {decon_peaks} by more than 2 voxels (per-bead |dy, dx, dz| "
+        f"{diffs.tolist()}) -- skipping decon should only affect sharpness, "
         "not bead position."
     )
