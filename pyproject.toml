@@ -141,6 +141,8 @@ extend-exclude = ["*.ipynb", ".github/scripts"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP"]
+# Line length is the formatter's job; E501 only fires on strings and comments it cannot wrap.
+ignore = ["E501"]
 
 [tool.ruff.format]
 quote-style = "double"
