@@ -13,7 +13,7 @@ do not overlap.
 | 4 | Test isolation and view eviction safety | S | none | safe test runs for 2 and 5 | done: #79 |
 | 5 | Live lane liveness | M | 2 (same file), 4 | none | done: #89 (LIVE-09 C++ pid deferred) |
 | 6 | Backfill sender single source, orphan sweep, other BF P2s | L (cross-repo) | none | none | done: #83, #87 (BF-04, 05, 10 deferred) |
-| 7 | Processing P2s | M | 3 for the dz and handedness items | none | done: #88 (PROC-F2, F5 deferred) |
+| 7 | Processing P2s | M | 3 for the dz and handedness items | none | done: #88, #104 (PROC-F2, F5) |
 | 8 | Release hygiene | M | 1 to 7 for the release cut | a clean release | done except the release cut and the dev venv re-sync |
 | 9 | Consolidation: shared code instead of mirrors | M (cross-repo) | none | safe edits to any shared contract | done: see the DUP table in the duplication audit |
 
@@ -96,9 +96,17 @@ and the opym release tag. Other docs point here for these SHAs.
 - Cross-repo: pymmcore-gui (sender), bioimaging (give-up policy, regex).
 
 ## 7. Processing P2s
-- Status: DONE except PROC-F2 and PROC-F5 (see Deferred): PROC-F3, F4, F9, F10, F11, F12 in #88. F12 (full decon fingerprint)
+- Status: DONE: PROC-F3, F4, F9, F10, F11, F12 in #88. F12 (full decon fingerprint)
   is opt-in (`OPYM_FULL_DECON_FINGERPRINT=1`) because turning it on makes every existing registry row mismatch once; F10 is opt-in
   (`strict=True`) and bioimaging has to pass it; F4's edited `.m` files are loaded since the `opym-serve` restart at the 2026-11-07 deploy.
+  PROC-F2 and F5 in #104: F2, `submit_remote_deskew_job` refuses a PSF (`psf_path`/`psf_paths`, including a
+  per-channel map) with `zarr_input=True` at submit ("force yxz for step B" is moot once refused); F5, every route resamples the PSF
+  to the scan step `dz` (the fused `pipeline` route changed from `dz*sin(angle)`), pinned in `tests/test_psf_resample_step.py`.
+  manual: both GPU goldens move: the in-git `tests/fixtures/golden/synthetic_golden.npy` and, when `OPYM_REGRESSION_REAL_DATA_DIR`
+  is set, the out-of-git real-data `golden_output.npy` that `test_real_data_regression` compares against. Regenerate on a free GPU
+  (check `nvidia-smi` first; Argus GPUs are shared) with `module load matlab/R2024b` and
+  `pytest -m gpu tests/test_gpu_pipeline_regression.py --update-golden`, then commit the refreshed in-git golden. The batch
+  regression test has no stored golden (it compares against independent runs).
 - What: atomic ticket writes (PROC-F3); read the PSF z step and send `dz_psf` (PROC-F4); decide the PSF resample
   step for the `pipeline` route (PROC-F5); refuse `psf` with `zarr_input` (PROC-F2); skip-stale-DSR flag (PROC-F11);
   decon fingerprint covers all knobs and the PSF (PROC-F12); refuse to overwrite a complete processed store
@@ -155,8 +163,6 @@ and the opym release tag. Other docs point here for these SHAs.
   mismatching `t` once, or back off). The receiver already reports `mismatch: [t...]`.
 - BF-05 (give-up policy): needs a registry schema change (a `first_failed_at` column, mirrored in opym-dashboard) and a policy choice.
 - BF-10 (channel-suffix regex, three copies): changing the discovery grouping changes `dataset_key`s already in the registry.
-- PROC-F2 (refuse `psf` with `zarr_input`) and PROC-F5 (PSF resample step for the `pipeline` route): geometry questions that wait
-  for the handedness decision (item 3).
 - LIVE-09, pid in the buffer temp name: C++ mex change, needs a rebuild.
 - `raw_root` refinement (ING-F4, optional): with staging on, reject only permanent errors at SESSION_START. #86 answers any
   OSError there with `rejected`; left as is, an open call for the user.

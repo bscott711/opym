@@ -65,6 +65,8 @@ now `import opym...` and pin it by SHA; the mirrors are deleted. No version bump
   `scripts/live_bench/stack.sh` finds CORE under `science/`, `PSFAverager` and `scripts/generate_synthetic_psfs.py` marked
   legacy, ruff import-order and whitespace findings fixed (E501 and format drift left), ruff `src` set so the pre-commit pin
   agrees with the current ruff.
+- PROC-F2: `submit_remote_deskew_job` raises `ValueError` for a PSF (`psf_path`, `psf_paths`, a per-channel map) together with `zarr_input=True`. Decon would have run on the `zxy` y-mirror of the rot90 frame the PSF is measured in and the job still reported done. Stage the zarr as rot90 TIFFs (as the backfill does) or drop the PSF.
+- PROC-F5: the fused `pipeline` route (`run_gpu_pipeline.m`) resamples the PSF to the scan step `z_step_um`, as the batch and live routes already did, instead of `z_step_um * sin(SkewAngle)`. Output change for that route (research scripts only): the golden `tests/fixtures/golden/synthetic_golden.npy` needs a refresh on a free GPU. Pinned by `tests/test_psf_resample_step.py`.
 
 ## [0.5.0] - 2026-11-05
 
