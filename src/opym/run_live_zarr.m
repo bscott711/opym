@@ -73,7 +73,7 @@ hann   = getp(p, 'hann_win_bounds', [0.8, 1.0]);
 damp   = getp(p, 'damp_factor', 1);
 dzPSF  = getp(p, 'dz_psf', 0.1);          % the PSF's own z step; 0.1 is the wrapper's default (PROC-F4)
 interp = char(getp(p, 'interp_method', 'linear'));
-reverse = getp(p, 'reverse', false);
+reverse = getp(p, 'reverse', true);
 if getp(p, 'objective_scan', false) || getp(p, 'z_stage_scan', false)
     error('run_live_zarr:unsupported', 'Objective/stage-scan data is not supported by the live zarr path.');
 end

@@ -743,7 +743,7 @@ while true
                     % Scan Geometry Parameters (from JSON ticket)
                     val_objScan   = safelyGetParam(p, 'objective_scan', false);
                     val_zStage    = safelyGetParam(p, 'z_stage_scan', false);
-                    val_reverse   = safelyGetParam(p, 'reverse', false);
+                    val_reverse   = safelyGetParam(p, 'reverse', true);
 
                     % zarr_input describes job.dataDir (the ORIGINAL raw
                     % input), not necessarily current_input_dir. If decon
