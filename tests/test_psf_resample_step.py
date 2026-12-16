@@ -8,6 +8,7 @@ as text. MATLAB and the GPU are never involved.
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 
@@ -42,6 +43,26 @@ def test_psf_with_zarr_input_is_refused(tmp_path, psf_kw):
     with pytest.raises(ValueError, match="zarr_input=True"):
         _submit(tmp_path, zarr_input=True, channel_patterns=["CH00"], **{psf_kw: value})
     # Refused before anything was created or written.
+    assert not (tmp_path / "queue").exists()
+
+
+def test_psf_map_with_zarr_input_is_refused(tmp_path):
+    """A per-channel PSF map (psf_paths of two + the map fields) is refused too."""
+    psfs = [tmp_path / "psf_ch0.tif", tmp_path / "psf_ch1.tif"]
+    for p in psfs:
+        p.touch()
+    ref = tmp_path / "psf_ref.tif"
+    ref.touch()
+    with pytest.raises(ValueError, match="zarr_input=True"):
+        _submit(
+            tmp_path,
+            zarr_input=True,
+            channel_patterns=["CH00", "CH01"],
+            psf_paths=psfs,
+            psf_ref=ref,
+            psf_map_sig="abc123",
+            psf_wavelengths_nm=[488, 561],
+        )
     assert not (tmp_path / "queue").exists()
 
 
@@ -117,3 +138,56 @@ def test_no_route_scales_the_psf_step_by_sine_of_the_angle(name):
     text = re.sub(r"%.*", "", (SRC / name).read_text())  # drop comments
     assert "dz_ratio" not in text
     assert "dz_data_skewed" not in text
+
+
+# What each psf_gen_new data-step expression evaluates to, as a function of the
+# ticket's scan step. Anything else is a new expression and must be added here
+# on purpose. dz_data_skewed (scan step * sin(SkewAngle)) is the fused route's
+# old expression, kept so a source tree that still has it fails with a message.
+SKEW_ANGLE_DEG = 60.0
+DATA_STEP = {
+    "pr.z_step_um": lambda dz: dz,
+    "dz": lambda dz: dz,
+    "dz_data_skewed": lambda dz: dz * math.sin(math.radians(SKEW_ANGLE_DEG)),
+}
+PSF_STEP = {"pr.dzPSF", "dzPSF"}
+
+PRODUCTION_PSF_PLANES = 81
+PRODUCTION_DZ_PSF = 0.1
+
+
+def _resampled_planes(nz: int, dz_data: float, dz_psf: float) -> int:
+    """Plane count psf_gen_new gives a PSF of nz planes.
+
+    Mirrors PetaKit5D psf_gen_new.m:125-136: ratio = dz_data / dz_psf, and when
+    ratio > 1 the new count is round(nz / ratio); otherwise the PSF is not
+    shrunk. The target is the scan step (not scan step * sin(angle)) because
+    decon runs on the raw skewed stack and the production PSF is a raw skewed
+    bead scan, so both z axes are scan steps (decision D01-f2-f5-scope).
+    """
+    ratio = dz_data / dz_psf
+    if ratio > 1:
+        return round(nz / ratio)
+    return nz
+
+
+@pytest.mark.parametrize("scan_step,planes", [(0.5, 16), (0.3, 27)])
+@pytest.mark.parametrize("name", sorted(ROUTES))
+def test_route_resampled_psf_size(name, scan_step, planes):
+    calls = _psf_gen_calls(name)
+    assert calls, f"{name}: no psf_gen_new call found"
+    for args in calls:
+        if args[1] not in PSF_STEP:
+            pytest.fail(
+                f"{name}: psf_gen_new PSF step is {args[1]!r}, not the PSF step"
+            )
+        if args[2] not in DATA_STEP:
+            pytest.fail(
+                f"{name}: unknown psf_gen_new data z step expression {args[2]!r}"
+            )
+        dz_data = DATA_STEP[args[2]](scan_step)
+        got = _resampled_planes(PRODUCTION_PSF_PLANES, dz_data, PRODUCTION_DZ_PSF)
+        assert got == planes, (
+            f"{name}: psf_gen_new({args[1]}, {args[2]}) at scan step {scan_step} um "
+            f"gives {got} PSF planes, expected {planes}"
+        )

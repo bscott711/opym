@@ -478,6 +478,9 @@ def submit_remote_deskew_job(
         ticket's `zarr_input` field; `run_petakit_server.m` maps it to
         `zarrFile` for whichever stage actually reads the original raw
         input.
+        Cannot be combined with `psf_path`/`psf_paths` (raises
+        `ValueError`, PROC-F2): decon would run on the 'zxy' y-mirror of the
+        canonical rot90 frame the PSF is measured in.
     dz_psf : float, optional
         The PSF's own z step (um), sent in the ticket when a PSF is given and
         forwarded by the server to XR_decon_data_wrapper's ``dzPSF``. Left
