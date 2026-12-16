@@ -12,18 +12,11 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-import psfmodels as psfm
 import tifffile
-from scipy.ndimage import affine_transform
 
 
 def generate_and_save_psf(wavelength_nm, out_path):
     print(f"Generating PSF for {wavelength_nm}nm...")
-    # Use a symmetric cube size for the PSF
-    z_shape = 63
-    # Generate on a much larger padded XY grid to prevent edge artifacts during shear
-    padded_nx = 127
-
     # Generate the unskewed PSF as a purely monotonic 3D Gaussian
     # We use empirical widths measured directly from the Master PSF (at ~525nm).
     # Correcting for Python vs MATLAB dimension reading (Z vs X axis swap):
