@@ -15,7 +15,8 @@ permissions:
 # EDIT THESE TWO VALUES; nothing else in this file is repo-specific.
 env:
   PYTHON_VERSION: "3.11"
-  TEST_CMD: pytest -m "not gpu" # run as `uv run $TEST_CMD`
+  # lxml: ome-types needs it (or xmlschema) to validate OME-XML; it is not a declared dependency of the repo
+  TEST_CMD: --with lxml pytest -m "not gpu" # run as `uv run $TEST_CMD`
 
 jobs:
   lint:
