@@ -60,44 +60,38 @@ function outputFn = run_gpu_pipeline(shm_path, outputFn, PSFfn, varargin)
     
     %% 2. PREPARE PSF
     % The raw PSF is captured at its own z-step (dzPSF), which generally
-    % differs from this dataset's z-step, and must be resampled to the
-    % data's *skewed-space* z-sampling before use -- mirroring exactly what
-    % the validated legacy path (RLdecon.m:101-107,247, via
-    % XR_decon_data_wrapper's 'skewed'/'skewAngle' params) does. Getting
-    % this wrong silently corrupts the deconvolution regardless of whether
-    % the deskew angle itself is correct.
+    % differs from this dataset's z-step, and must be resampled to the data's
+    % z-step before use. Decon runs on the raw SKEWED stack here, as in
+    % XR_decon_data_wrapper's 'skewed' path (run_petakit_server.m) and
+    % run_live_zarr.m / run_live_frames.m, and the PSF is measured in that
+    % same skewed frame, so both z axes are scan steps: the target is
+    % z_step_um itself, not z_step_um * sin(SkewAngle) (PROC-F5). The wrapper
+    % pre-generates the PSF at dz and RLdecon then loads that file; the
+    % sin(angle) factor in RLdecon's own fallback is never reached on the
+    % production routes. Pinned by tests/test_psf_resample_step.py.
     if isempty(pr.dzPSF)
         error(['run_gpu_pipeline: dzPSF is required when a PSF is supplied. ', ...
             'Pass the PSF''s own z-step (um) explicitly -- see psf_tools/extract_bead_psf.py, ', ...
             'which embeds it as the ''spacing'' tag on newly-generated PSFs.']);
     end
 
-    % objectiveScan=false for this galvo-scanned OPM setup -> dz_ratio = sind(angle).
-    % (matches RLdecon.m:101-107 exactly; objectiveScan=true would use dz_ratio=1)
-    if ~pr.objectiveScan
-        dz_ratio = sind(abs(pr.SkewAngle));
-    else
-        dz_ratio = 1;
-    end
-    dz_data_skewed = pr.z_step_um * dz_ratio;
-
-    % Cache key includes PSF file AND the geometry it was resampled for, so
-    % an angle sweep (same PSF file, different SkewAngle per job) can never
-    % silently reuse a PSF resampled for a *different* angle's geometry.
+    % Cache key includes PSF file AND the z-steps it was resampled between, so
+    % a sweep over z_step_um (same PSF file) can never silently reuse a PSF
+    % resampled for a different step.
     persistent cached_psf
     persistent cached_psf_key
     persistent cached_psf_b
     persistent cached_bp_key
 
-    psf_cache_key = sprintf('%s_%.6f_%.6f', PSFfn, pr.dzPSF, dz_data_skewed);
+    psf_cache_key = sprintf('%s_%.6f_%.6f', PSFfn, pr.dzPSF, pr.z_step_um);
 
     if isempty(cached_psf) || ~strcmp(cached_psf_key, psf_cache_key)
         psf_raw = single(readtiff(PSFfn));
-        % Resample the PSF in Z to match this data's skewed-space z-sampling
-        % (same PetaKit5D utility the legacy/validated path uses).
-        psf = psf_gen_new(psf_raw, pr.dzPSF, dz_data_skewed, 1.5, 'masked');
-        fprintf('[GPU_Pipeline] PSF resampled: dzPSF=%.4f um -> dz_data_skewed=%.4f um (ratio %.3f)\n', ...
-            pr.dzPSF, dz_data_skewed, dz_data_skewed / pr.dzPSF);
+        % Resample the PSF in Z to the data's z-step (same PetaKit5D utility
+        % and target the validated batch and live routes use).
+        psf = psf_gen_new(psf_raw, pr.dzPSF, pr.z_step_um, 1.5, 'masked');
+        fprintf('[GPU_Pipeline] PSF resampled: dzPSF=%.4f um -> z_step_um=%.4f um (ratio %.3f)\n', ...
+            pr.dzPSF, pr.z_step_um, pr.z_step_um / pr.dzPSF);
         % Normalize
         psf = psf ./ sum(psf(:));
         cached_psf = psf;

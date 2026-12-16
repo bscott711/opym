@@ -452,6 +452,21 @@ def submit_remote_deskew_job(
         False keeps today's behaviour and only logs a warning when stale
         output is present.
     """
+    # PROC-F2: decon runs on the skewed stack in the canonical rot90 frame
+    # (the measured PSF's frame). zarr_input=True stages the 'zxy' pure
+    # transpose, the y-mirror of that frame, so the PSF would be convolved
+    # along the wrong axis and step B would read the Decon output with 'zxy'
+    # again. Refuse before anything is created or cleaned.
+    if zarr_input and (psf_path or psf_paths):
+        raise ValueError(
+            "psf_path/psf_paths cannot be combined with zarr_input=True: "
+            "deconvolution would run on the 'zxy' y-mirror of the canonical "
+            "rot90 frame the PSF is measured in (wrong convolution axis, "
+            "geometry wrong, reported done). Stage the zarr as rot90 TIFFs and "
+            "submit with zarr_input=False (as the bioimaging backfill does), "
+            "or drop the PSF for a deskew-only job."
+        )
+
     _ensure_directories(queue_dir)
     input_target = Path(input_target).resolve()
 
