@@ -1,0 +1,54 @@
+name: CI
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches: [main] # the default branch; change it if yours is not main
+  pull_request:
+
+permissions:
+  contents: read
+
+# EDIT THESE TWO VALUES; nothing else in this file is repo-specific.
+env:
+  PYTHON_VERSION: "3.11"
+  TEST_CMD: pytest -m "not gpu" # run as `uv run $TEST_CMD`
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RUFF: ruff@0.14.3 # pin if the repo locks a version, for example ruff@0.12.0
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # the diff needs the base commit
+      - uses: astral-sh/setup-uv@v7
+      - name: Ruff, no new findings
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            BASE=HEAD~1
+          fi
+          # no parent commit (first push): compare with the empty tree
+          git rev-parse -q --verify "$BASE^{commit}" >/dev/null ||
+            BASE=$(git hash-object -t tree /dev/null)
+          # .github/scripts/lint_changed.py is a copy of claude-brain templates/ci/lint_changed.py
+          python3 .github/scripts/lint_changed.py --base "$BASE" --ruff "uvx $RUFF"
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - run: uv sync --all-extras # tests import the server, stream and viewer extras as well as dev
+      - run: uv run ${{ env.TEST_CMD }}

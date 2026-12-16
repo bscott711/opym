@@ -8,6 +8,13 @@ lazily: the `opym[server]` stack), fills it, and marks it complete.
 `write_golden_attrs(path)` writes only the JSON (`.zgroup`, `.zattrs`, the progress
 record and each pyramid level's `.zarray` shape), which is all the zarr-free readers
 in `opym.store` need.
+
+A golden once product (`opym.store.once_product`): `GOLDEN_ONCE_MARKER_JSON` is the
+marker's bytes (the fields `opym.dealias_lane.run_once_prod` writes, finished short:
+3 of 4 declared timepoints), `golden_once_marker()` a fresh dict of it, and
+`write_golden_once_store(path)` the golden store with every (t, c) written, progress
+`complete` and that marker. If a vector has to change, the marker contract changed:
+fix the reader's consumers (bioimaging) too.
 """
 
 from __future__ import annotations
@@ -18,7 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from opym.ome_zarr_writer import PYRAMID_LEVELS, _multiscales, _omero
-from opym.store import DSR_SERIES, LAYOUT_KEY, MIP_SERIES, PROGRESS_NAME
+from opym.store import DSR_SERIES, LAYOUT_KEY, MIP_SERIES, ONCE_MARKER, PROGRESS_NAME
 
 GOLDEN_NAME = "golden_dsr.ome.zarr"
 GOLDEN_N_T = 3
@@ -30,6 +37,71 @@ GOLDEN_TIME_INTERVAL_S = 7.5
 # Timepoints with every channel written (the third has channel 0 only).
 GOLDEN_FRAME_COUNT = GOLDEN_N_T  # `opym.store.frame_count`: t, the first axis
 GOLDEN_DONE = ([0, 0], [0, 1], [1, 0], [1, 1], [2, 0])
+
+# --- the golden once product -------------------------------------------------------
+
+GOLDEN_ONCE_ROUTE_VERSION = "once-d09-1"
+GOLDEN_ONCE_N_T_DECLARED = 4  # finished short: the store holds the first 3 of 4
+GOLDEN_ONCE_DONE = tuple([t, c] for t in range(GOLDEN_N_T) for c in range(GOLDEN_N_C))
+# The marker as `run_once_prod` writes it, and its bytes (`json.dumps(.., indent=1)`).
+# Literal on purpose: a field the writer renames or drops shows up here.
+_GOLDEN_ONCE_MARKER = {
+    "created_by": "opym.dealias_lane.run_once_prod",
+    "version": 2,
+    "route_version": GOLDEN_ONCE_ROUTE_VERSION,
+    "raw_stores": [
+        "/data/20261204/golden_GFP_488.ome.zarr",
+        "/data/20261204/golden_mScarlet_561.ome.zarr",
+    ],
+    "raw_shape_tzyx": [GOLDEN_ONCE_N_T_DECLARED, 12, 48, 16],
+    "geometry": {"xy_um": 0.136, "dz_um": 0.5, "theta_deg": 60.0},
+    "shape_zyx": list(GOLDEN_SHAPE_ZYX),
+    "n_t": GOLDEN_N_T,
+    "n_t_declared": GOLDEN_ONCE_N_T_DECLARED,
+    "n_t_used": GOLDEN_N_T,
+    "n_c": GOLDEN_N_C,
+    "channel_labels": list(GOLDEN_LABELS),
+    "settings": {
+        "route": "once_prod",
+        "omw_frame": "raw",
+        "mask": "otf",
+        "floor": 0.01,
+        "out_pitch_um": None,
+        "k_edge": "scan_edge_support",
+        "edge_erosion": 3,
+        "camera_offset": 100.0,
+    },
+    "psf_dz_um": 0.1,
+    "psf_sha1": ["0123456789abcdef0123456789abcdef01234567"] * GOLDEN_N_C,
+    "decon": "omw_torch.opym.OpymDecon",
+    "decon_params": {"preset": "prod"},
+    "provenance": {
+        "opym_commit": "0000000",
+        "opym_dirty": False,
+        "omw_torch_commit": "0000000",
+        "psf": [
+            {
+                "path": "/data/PSF/golden_psf.tif",
+                "sha1": "0123456789abcdef0123456789abcdef01234567",
+            }
+        ],
+        "decon_preset": "prod",
+        "k_edge": "scan_edge_support",
+        "erosion_um": 1.5,
+    },
+    "timepoint_index": "acquisition (product t = raw t)",
+    "edge_mask": "first timepoint of channel 0 (> 0), every channel and "
+    "timepoint; k: e*dc from the hull (scan_edge_support, D09)",
+    "created_at": "2026-12-05T12:00:00Z",
+    "completed_at": "2026-12-05T12:30:00Z",
+}
+GOLDEN_ONCE_MARKER_JSON = json.dumps(_GOLDEN_ONCE_MARKER, indent=1)
+
+
+def golden_once_marker() -> dict:
+    """A fresh copy of the golden once marker (what `once_product` returns for
+    `write_golden_once_store`)."""
+    return json.loads(GOLDEN_ONCE_MARKER_JSON)
 
 
 def golden_layout3_attrs(*, legacy_red: bool = False) -> dict[str, dict]:
@@ -62,12 +134,12 @@ def golden_layout3_attrs(*, legacy_red: bool = False) -> dict[str, dict]:
     }
 
 
-def _progress(state: str = "running") -> dict:
+def _progress(state: str = "running", done=GOLDEN_DONE) -> dict:
     return {
         "state": state,
         "n_t": GOLDEN_N_T,
         "n_c": GOLDEN_N_C,
-        "done": [list(d) for d in GOLDEN_DONE],
+        "done": [list(d) for d in done],
         "updated_at": 0.0,
     }
 
@@ -135,3 +207,39 @@ def golden_volume(t: int, c: int) -> np.ndarray:
     z = np.arange(GOLDEN_SHAPE_ZYX[0], dtype=np.uint16)[:, None, None]
     base = np.uint16(1 + 1000 * t + 100 * c)
     return np.broadcast_to(base + z, GOLDEN_SHAPE_ZYX).copy()
+
+
+def write_golden_once_store(
+    path: Path | str | None = None,
+    *,
+    root: Path | str | None = None,
+    arrays: bool = True,
+) -> Path:
+    """The golden once product: the golden store with every (t, c) of
+    `GOLDEN_ONCE_DONE` written (`golden_volume`), progress `complete`, and the
+    marker `GOLDEN_ONCE_MARKER_JSON` at its root (`opym.store.ONCE_MARKER`). Pass
+    `path` (the store, e.g. a dataset's `viewer/<leaf>_dsr.ome.zarr`) or `root` (a
+    directory to put `GOLDEN_NAME` in). `arrays=False` writes the JSON only
+    (`write_golden_attrs`, numpy only), enough for `once_product`. Returns the path."""
+    if path is None:
+        if root is None:
+            raise ValueError("pass path or root")
+        path = Path(root) / GOLDEN_NAME
+    path = Path(path)
+    done = [list(d) for d in GOLDEN_ONCE_DONE]
+    if arrays:
+        from opym.ome_zarr_writer import write_progress, write_timepoint
+
+        write_golden_store(path)
+        for t, c in done:
+            if [t, c] not in [list(d) for d in GOLDEN_DONE]:
+                write_timepoint(path, t, c, golden_volume(t, c))
+        (path / ONCE_MARKER).write_text(GOLDEN_ONCE_MARKER_JSON)
+        write_progress(
+            path, n_t=GOLDEN_N_T, n_c=GOLDEN_N_C, done=done, state="complete"
+        )
+    else:
+        write_golden_attrs(path)
+        (path / ONCE_MARKER).write_text(GOLDEN_ONCE_MARKER_JSON)
+        (path / PROGRESS_NAME).write_text(json.dumps(_progress("complete", done)))
+    return path

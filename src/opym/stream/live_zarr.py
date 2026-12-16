@@ -53,12 +53,14 @@ from opym.ome_zarr_writer import (
     write_progress,
 )
 from opym.petakit import live_zarr_parameters, submit_live_zarr_job
+from opym.psf_map import psf_ticket_fields
 from opym.stream import trace
 from opym.stream.live import (
     LiveLane,
     live_dsr_dir,
     live_qc_dir,
     live_viewer_store,
+    resolve_channel_psfs_or_log,
 )
 from opym.stream.live_status import (  # noqa: F401
     LIVE_LATEST_NAME,
@@ -237,6 +239,11 @@ class ZarrLiveSession:
     qc_dir: Path
     view_arrays: ProcessedArrays = None  # type: ignore[assignment]
     psf_cache: Path | None = None
+    channel_psfs: list[Path] | None = None
+    """One PSF per channel from the PSF map (opym.psf_map), in channel order;
+    None without a map: every channel then uses the lane's `psf`."""
+    channel_psf_caches: list[Path | None] | None = None
+    """`psf_cache_dir` of each channel's PSF (with a map)."""
     staged: dict[int, set[int]] = field(default_factory=dict)  # t -> cidx staged
     ready: list[tuple[int, int]] = field(default_factory=list)
     tickets: dict[str, _ZTicket] = field(default_factory=dict)
@@ -313,6 +320,8 @@ class ZarrLiveLane(LiveLane):
         restarted mid-session. Its view and archive stores are picked up
         where they are (see `_resumable_pairs`) instead of re-created, and
         what they already hold is not processed again."""
+        labels = list(channel_labels or [f"C{c}" for c in range(n_channels)])
+        channel_psfs = resolve_channel_psfs_or_log(labels, session_id, logger)
         dest_leaf = Path(dest_leaf)
         try:
             dest_leaf.mkdir(parents=True, exist_ok=True)  # see live.py's docstring
@@ -326,7 +335,7 @@ class ZarrLiveLane(LiveLane):
             num_timepoints=num_timepoints,
             n_channels=n_channels,
             z_step_um=z_step_um,
-            channel_labels=list(channel_labels or [f"C{c}" for c in range(n_channels)]),
+            channel_labels=labels,
             raw_arrays=[Path(p) for p in raw_arrays],
             work_dir=Path(stage_leaf) / "live" / session_id,
             view_dir=view_dir,
@@ -377,6 +386,16 @@ class ZarrLiveLane(LiveLane):
         session.psf_cache = psf_cache_dir(
             self.jobs, self.psf, z_step_um, raw_shape_zyx, deskew_decon_kwargs(self.psf)
         )
+        if channel_psfs is not None:
+            # One cache per PSF file: each channel builds and reuses its own.
+            session.channel_psfs = channel_psfs
+            session.channel_psf_caches = [
+                psf_cache_dir(
+                    self.jobs, p, z_step_um, raw_shape_zyx, deskew_decon_kwargs(p)
+                )
+                for p in channel_psfs
+            ]
+            session.psf_cache = session.channel_psf_caches[0]
         self.sessions[session_id] = session
         self._write_status(session, "running")
         self._write_latest(session)
@@ -478,8 +497,11 @@ class ZarrLiveLane(LiveLane):
             self._submit(session, t, c, attempt=1)
             free -= 1
 
-    def _ticket_kwargs(self, session: ZarrLiveSession) -> dict:
-        return {
+    def _ticket_kwargs(self, session: ZarrLiveSession, c: int = 0) -> dict:
+        """The ticket parameters shared by every volume of the session, for
+        channel `c`: its own PSF and PSF cache under a PSF map (plus the map
+        fields), the lane's single PSF otherwise."""
+        kwargs = {
             "mask_store": session.raw_arrays[0],
             "levels": session.view_arrays.levels,
             "mip": session.view_arrays.mip,
@@ -490,6 +512,11 @@ class ZarrLiveLane(LiveLane):
             "view_bits": view_bits(),
             **deskew_decon_kwargs(self.psf),
         }
+        if session.channel_psfs is not None:
+            kwargs["psf_path"] = session.channel_psfs[c]
+            kwargs["psf_cache_dir"] = session.channel_psf_caches[c]
+            kwargs.update(psf_ticket_fields([session.channel_labels[c]], self.psf))
+        return kwargs
 
     def prepare(
         self, prepare_id: str, raw_shape_zyx, z_step_um: float, info: dict
@@ -621,7 +648,7 @@ class ZarrLiveLane(LiveLane):
             ticket_name=f"{session.base_name}_T{t:04d}_C{c}",
             queue_dir=lanes.live_queue_dir(self.jobs),
             view_npy=session.buffer(t, c),
-            **self._ticket_kwargs(session),
+            **self._ticket_kwargs(session, c),
         )
         session.tickets[ticket.name] = _ZTicket(ticket.name, t, c, attempt)
         trace.record(

@@ -100,8 +100,12 @@ def fix_store(store: Path, dry_run: bool) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("paths", nargs="+", type=Path, help="Store(s) or directories to scan")
-    parser.add_argument("--dry-run", action="store_true", help="Report changes without writing")
+    parser.add_argument(
+        "paths", nargs="+", type=Path, help="Store(s) or directories to scan"
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Report changes without writing"
+    )
     args = parser.parse_args()
 
     stores: list[Path] = []

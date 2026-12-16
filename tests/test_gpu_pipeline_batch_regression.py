@@ -64,7 +64,11 @@ def _matlab_literal(value) -> str:
 
 
 def _run_batch(
-    matlab_engine, tmp_path: Path, raw_volumes: list[np.ndarray], tag: str, bad_item_index: int | None = None
+    matlab_engine,
+    tmp_path: Path,
+    raw_volumes: list[np.ndarray],
+    tag: str,
+    bad_item_index: int | None = None,
 ) -> tuple[list[Path], Path, Path]:
     """Runs raw_volumes through one pipeline_batch ticket via
     run_gpu_pipeline_batch_async. If bad_item_index is given, that item's
@@ -115,9 +119,7 @@ def _run_batch(
         f"ticket.items, "
         f"{_matlab_literal(str(PSF_PATH))}, "
         f"{_matlab_literal(str(lock_dir))}, "
-        f"{_matlab_literal(tag)}"
-        + (f", {nv_literal}" if nv_literal else "")
-        + ");"
+        f"{_matlab_literal(tag)}" + (f", {nv_literal}" if nv_literal else "") + ");"
     )
     matlab_engine.eval(cmd, nargout=0)
 
@@ -141,13 +143,19 @@ def test_batch_matches_independent_runs(matlab_engine, tmp_path):
         out = _run_pipeline(matlab_engine, tmp_path / f"indep{i}", vol)
         independent_outputs.append(out)
 
-    batch_out_paths, done_dir, fail_dir = _run_batch(matlab_engine, tmp_path, volumes, tag="matchtest")
+    batch_out_paths, done_dir, fail_dir = _run_batch(
+        matlab_engine, tmp_path, volumes, tag="matchtest"
+    )
     assert list(fail_dir.glob("*")) == [], "no items should fail in this test"
     assert (done_dir / "matchtest.json").exists(), "ticket should be moved to done_dir"
 
-    for i, (independent, out_path) in enumerate(zip(independent_outputs, batch_out_paths)):
+    for i, (independent, out_path) in enumerate(
+        zip(independent_outputs, batch_out_paths)
+    ):
         batched = _wait_for_zarr(out_path)
-        assert batched.shape == independent.shape, f"item {i}: shape mismatch between batched and independent run"
+        assert batched.shape == independent.shape, (
+            f"item {i}: shape mismatch between batched and independent run"
+        )
 
         independent_peaks = _top_peak_coords(independent, N_TOP_PEAKS)
         batched_peaks = _top_peak_coords(batched, N_TOP_PEAKS)
@@ -170,11 +178,15 @@ def test_batch_failure_isolation(matlab_engine, tmp_path):
     )
 
     # 3 of 4 succeeded -> ticket lands in done_dir, not fail_dir.
-    assert (done_dir / "failtest.json").exists(), "ticket should land in done_dir when not all items failed"
+    assert (done_dir / "failtest.json").exists(), (
+        "ticket should land in done_dir when not all items failed"
+    )
     assert not (fail_dir / "failtest.json").exists()
 
     partial_failures = list(fail_dir.glob("*.partial_failures.json"))
-    assert len(partial_failures) == 1, "a partial-failures manifest should be written to fail_dir"
+    assert len(partial_failures) == 1, (
+        "a partial-failures manifest should be written to fail_dir"
+    )
     manifest = json.loads(partial_failures[0].read_text())
     statuses = {item["output_file"]: item["status"] for item in manifest}
     failed_outputs = [k for k, v in statuses.items() if v == "failed"]
@@ -183,7 +195,11 @@ def test_batch_failure_isolation(matlab_engine, tmp_path):
 
     for i, out_path in enumerate(batch_out_paths):
         if i == bad_index:
-            assert not out_path.exists(), "the deliberately-bad item must not produce output"
+            assert not out_path.exists(), (
+                "the deliberately-bad item must not produce output"
+            )
             continue
         good_output = _wait_for_zarr(out_path)
-        assert good_output.sum() > 0, f"item {i} (batch-mate of the failed item) should still have real output"
+        assert good_output.sum() > 0, (
+            f"item {i} (batch-mate of the failed item) should still have real output"
+        )

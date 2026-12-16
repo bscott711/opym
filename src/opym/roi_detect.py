@@ -88,7 +88,9 @@ def _load_master_bounds(master_roi_path: Path | None) -> tuple[int, int]:
     return EXPECTED_H, EXPECTED_W
 
 
-def _find_half_roi(image_half: np.ndarray, offset_y: int, sigma: float, area_threshold: float) -> dict | None:
+def _find_half_roi(
+    image_half: np.ndarray, offset_y: int, sigma: float, area_threshold: float
+) -> dict | None:
     smoothed = scipy.ndimage.gaussian_filter(image_half, sigma=sigma)
     thresh = np.mean(smoothed) + 2 * np.std(smoothed)
     mask = smoothed > thresh

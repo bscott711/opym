@@ -215,12 +215,22 @@ def test_channels_may_have_different_frame_shapes(tmp_path, receiver, client):
     vol_small = np.full(small_shape, fill_value=1, dtype=np.uint16)
     vol_large = np.full(large_shape, fill_value=2, dtype=np.uint16)
     header_small = {
-        "t": 0, "c": 0, "frame_index": 0, "timestamp": 0.0, "camera_id": 0,
-        "shape_zyx": list(small_shape), "dtype": "uint16",
+        "t": 0,
+        "c": 0,
+        "frame_index": 0,
+        "timestamp": 0.0,
+        "camera_id": 0,
+        "shape_zyx": list(small_shape),
+        "dtype": "uint16",
     }
     header_large = {
-        "t": 0, "c": 1, "frame_index": 1, "timestamp": 0.0, "camera_id": 1,
-        "shape_zyx": list(large_shape), "dtype": "uint16",
+        "t": 0,
+        "c": 1,
+        "frame_index": 1,
+        "timestamp": 0.0,
+        "camera_id": 1,
+        "shape_zyx": list(large_shape),
+        "dtype": "uint16",
     }
 
     for header, vol in [(header_small, vol_small), (header_large, vol_large)]:
@@ -360,7 +370,9 @@ def test_malformed_session_start_is_rejected_without_crashing_receiver(
 
     good_sock = client(good_session_id)
     _start_session(
-        good_sock, good_session_id, receiver,
+        good_sock,
+        good_session_id,
+        receiver,
         _session_header(raw_root, base_name="ok"),
     )
     assert good_session_id in receiver.sessions
@@ -415,7 +427,9 @@ def test_decon_stage_written_with_correct_orientation_when_enabled(
     raw_root = tmp_path / "raw"
     sock = client(session_id)
     _start_session(
-        sock, session_id, receiver,
+        sock,
+        session_id,
+        receiver,
         _session_header(raw_root, num_timepoints=2, channels=(0,)),
     )
 
@@ -443,9 +457,12 @@ def test_single_timepoint_staged_tiff_is_valid_ome(
     raw_root = tmp_path / "raw"
     sock = client(session_id)
     _start_session(
-        sock, session_id, receiver,
-        _session_header(raw_root, num_timepoints=1, channels=(0,),
-                        channel_names=["GFP_488"]),
+        sock,
+        session_id,
+        receiver,
+        _session_header(
+            raw_root, num_timepoints=1, channels=(0,), channel_names=["GFP_488"]
+        ),
     )
     header, vol = _frame(t=0, c=0, frame_index=0)
     sock.send_multipart(pack_message(MSG_FRAME, session_id, header, vol.tobytes()))
@@ -462,8 +479,13 @@ def test_single_timepoint_staged_tiff_is_valid_ome(
 
 @pytest.mark.parametrize(
     ("requested", "recorded"),
-    [("ome-zarr", "ome-zarr"), ("tiff", "tiff"), ("both", "both"),
-     ("bogus", None), (None, None)],
+    [
+        ("ome-zarr", "ome-zarr"),
+        ("tiff", "tiff"),
+        ("both", "both"),
+        ("bogus", None),
+        (None, None),
+    ],
 )
 def test_output_format_recorded_on_raw_store(
     tmp_path, receiver, client, requested, recorded
@@ -530,7 +552,9 @@ def test_staging_writes_to_stage_root_then_drains_to_raw_root(
     _start_session(
         sock, session_id, receiver, _session_header(raw_root, num_timepoints=1)
     )
-    assert receiver.sessions[session_id].write_root == stage_root / _stage_namespace(raw_root)
+    assert receiver.sessions[session_id].write_root == stage_root / _stage_namespace(
+        raw_root
+    )
 
     header, vol = _frame(t=0, c=0, frame_index=0)
     sock.send_multipart(pack_message(MSG_FRAME, session_id, header, vol.tobytes()))
@@ -542,7 +566,7 @@ def test_staging_writes_to_stage_root_then_drains_to_raw_root(
         _read_raw_timepoint(
             stage_root / _stage_namespace(raw_root), "sample", "C0", t=0
         ),
-        vol
+        vol,
     )
     assert not (raw_root / "sample_C0.ome.zarr").exists()
 
@@ -651,7 +675,9 @@ def test_session_end_appends_staging_profile(tmp_path, receiver, client, monkeyp
     session_id = "sess-prof"
     sock = client(session_id)
     _start_session(
-        sock, session_id, receiver,
+        sock,
+        session_id,
+        receiver,
         _session_header(tmp_path / "raw", num_timepoints=2, channels=(0,)),
     )
     for t in range(2):
@@ -659,10 +685,14 @@ def test_session_end_appends_staging_profile(tmp_path, receiver, client, monkeyp
         sock.send_multipart(pack_message(MSG_FRAME, session_id, header, vol.tobytes()))
         _drive(receiver)
         _recv_ack(sock)
-    sock.send_multipart(pack_message(MSG_SESSION_END, session_id, {"reason": "complete"}))
+    sock.send_multipart(
+        pack_message(MSG_SESSION_END, session_id, {"reason": "complete"})
+    )
     _drive(receiver)
 
-    lines = (tmp_path / "jobs" / "profiling" / "receiver.jsonl").read_text().splitlines()
+    lines = (
+        (tmp_path / "jobs" / "profiling" / "receiver.jsonl").read_text().splitlines()
+    )
     record = json.loads(lines[-1])
     assert record["session_id"] == session_id
     assert record["frames"] == 2
@@ -671,7 +701,9 @@ def test_session_end_appends_staging_profile(tmp_path, receiver, client, monkeyp
     assert record["tiff_write_s"]["max"] >= record["tiff_write_s"]["p50"] >= 0
 
 
-def test_live_lease_held_only_while_a_session_is_open(tmp_path, receiver, client, monkeypatch):
+def test_live_lease_held_only_while_a_session_is_open(
+    tmp_path, receiver, client, monkeypatch
+):
     from opym import lanes
 
     monkeypatch.setenv("OPYM_LIVE_LANE", "1")
@@ -680,12 +712,16 @@ def test_live_lease_held_only_while_a_session_is_open(tmp_path, receiver, client
     _start_session(sock, session_id, receiver, _session_header(tmp_path / "raw"))
     assert lanes.live_lease_active()
 
-    sock.send_multipart(pack_message(MSG_SESSION_END, session_id, {"reason": "complete"}))
+    sock.send_multipart(
+        pack_message(MSG_SESSION_END, session_id, {"reason": "complete"})
+    )
     _drive(receiver)
     assert not lanes.lease_path().exists()
 
 
-def test_no_live_lease_unless_the_live_lane_is_enabled(tmp_path, receiver, client, monkeypatch):
+def test_no_live_lease_unless_the_live_lane_is_enabled(
+    tmp_path, receiver, client, monkeypatch
+):
     from opym import lanes
 
     monkeypatch.delenv("OPYM_LIVE_LANE", raising=False)
@@ -830,14 +866,20 @@ def test_reused_name_of_an_open_session_is_still_suffixed(tmp_path, receiver, cl
     """An earlier session still open under the name is never moved."""
     raw_root = tmp_path / "raw"
     sock_a = client("sess-a")
-    _start_session(sock_a, "sess-a", receiver, _session_header(raw_root, num_timepoints=2))
+    _start_session(
+        sock_a, "sess-a", receiver, _session_header(raw_root, num_timepoints=2)
+    )
     frame_header, vol = _frame(t=0, c=0, frame_index=0)
-    sock_a.send_multipart(pack_message(MSG_FRAME, "sess-a", frame_header, vol.tobytes()))
+    sock_a.send_multipart(
+        pack_message(MSG_FRAME, "sess-a", frame_header, vol.tobytes())
+    )
     _drive(receiver)
     _recv_ack(sock_a)
 
     sock_b = client("sess-b")
-    _start_session(sock_b, "sess-b", receiver, _session_header(raw_root, num_timepoints=1))
+    _start_session(
+        sock_b, "sess-b", receiver, _session_header(raw_root, num_timepoints=1)
+    )
     assert receiver.sessions["sess-b"].base_name == "sample_001"
     assert not (raw_root / ".superseded").exists()
 
@@ -875,13 +917,17 @@ def test_moving_aside_forgets_the_run_in_the_backfill_registry(
     registry = tmp_path / "registry.sqlite3"
     monkeypatch.setenv("OPYM_BACKFILL_REGISTRY_PATH", str(registry))
     sock = client("sess-old")
-    _start_session(sock, "sess-old", receiver, _session_header(raw_root, num_timepoints=1))
+    _start_session(
+        sock, "sess-old", receiver, _session_header(raw_root, num_timepoints=1)
+    )
     _stream_all(sock, "sess-old", receiver, num_timepoints=1)
     key = str(raw_root / "sample")
     _registry_with(registry, key, status)
 
     sock = client("sess-new")
-    _start_session(sock, "sess-new", receiver, _session_header(raw_root, num_timepoints=1))
+    _start_session(
+        sock, "sess-new", receiver, _session_header(raw_root, num_timepoints=1)
+    )
     assert receiver.sessions["sess-new"].base_name == expected_name
     with sqlite3.connect(registry) as conn:
         rows = conn.execute(
@@ -919,9 +965,7 @@ def test_resent_session_start_keeps_its_resolved_name(tmp_path, receiver, client
     assert len(list((raw_root / ".superseded").iterdir())) == 1  # sess-a only
 
 
-def test_staging_is_namespaced_per_destination(
-    tmp_path, receiver, client, monkeypatch
-):
+def test_staging_is_namespaced_per_destination(tmp_path, receiver, client, monkeypatch):
     """2026-09-28: a Cell_001 left in the flat staging root by another
     experiment (2026-09-24) renamed every later Cell_001. Each destination
     now stages in its own namespace, so the names don't meet."""

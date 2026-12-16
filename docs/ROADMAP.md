@@ -138,6 +138,18 @@ and the opym release tag. Other docs point here for these SHAs.
 - Item 9 remainder (DUP-07): `PSFAverager` and `scripts/generate_synthetic_psfs.py` are marked legacy and the rot90 PSF
   requirement is documented; nothing deleted.
 
+## 10. Channel registration follow-ups
+- `opym-register` is run by hand. Open: a lane hook in bioimaging that runs it after a dataset finishes. Nothing in the pipeline applies the shift beyond display and
+  `opym-align export`.
+- Done: the manual aligner moved into opym as `opym.align` (sidecar, store, shift, export, model, napari widget, `opym-align`),
+  replacing channelaligner; `opym.register` imports its sidecar and store from there. channelaligner is deprecated (its PR #5,
+  README notice) and nothing imports it. The consumers moved to opym `11a7adb`: argus-desktop #15 (`opym.align.sidecar` and
+  `opym.align.widget`), chimerax-ngff #18 and opym-dashboard #26 (`opym.align.sidecar`), and cell-cinema #17 (pin only).
+- Open: none of those is redeployed yet: argus-desktop runtime and deploy; the ChimeraX opym wheel (cell-cinema `./deploy`) and
+  then the chimerax-ngff bundle; opym-dashboard pull and restart. The estimator gates still accept unrelated sparse-puncta
+  channels (strict `xfail` in `tests/test_align_widget.py`). Follow-up: make `opym.align.sidecar`'s `_REQUIRED_KEYS` public (the
+  dashboard imports the private name).
+
 ## Deferred (with reasons)
 - BF-04 (repair of mismatched copies): the fix is in the sender (`stream/backfill_client.py`) and is a design choice (resend the
   mismatching `t` once, or back off). The receiver already reports `mismatch: [t...]`.

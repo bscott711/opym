@@ -33,12 +33,14 @@ Review and plan: [docs/review/2026-11-review.md](docs/review/2026-11-review.md),
   `OPYM_SERVE_*` knobs, and `OPYM_BACKFILL_RAW_ROOTS` / `_SETTLE_SECONDS` for the backfill receiver.
   Full table: README "Environment variables".
 - Ports: 5555 receiver, 5556 backfill receiver (both loopback). Queues, leases and claims: `/dev/shm/petakit_jobs`.
-- Consumers (naparym-live, opym-dashboard, opym-viewer, CORE, pymmcore-gui, chimerax-ngff, cell-cinema, argus-desktop,
-  channelaligner) pin opym by SHA; bioimaging keeps the editable `../opym_local` path. A merged change reaches a consumer
+- Consumers (naparym-live, opym-dashboard, opym-viewer, CORE, pymmcore-gui, chimerax-ngff, cell-cinema, argus-desktop)
+  pin opym by SHA; bioimaging keeps the editable `../opym_local` path. A merged change reaches a consumer
   only when its pin is bumped and it is redeployed.
 
 ## Gotchas
 
+- Channel alignment lives in `opym.align` (sidecar, store, shift, export, model, napari widget, `opym-align`); it replaces channelaligner.
+  GUI tests: `tests/run_gui_tests.sh` (Xvfb, software GL), not bare pytest.
 - Channel 2 is magenta everywhere (viewers, OME metadata, movies); never red-green.
 - opym is the source of truth for its contracts: other repos import them (`opym.stream.protocol`, `bfill`, `store`,
   `display`, `timeline`, `registry`, ...; table in README "Contract modules") instead of copying them. To change a contract,

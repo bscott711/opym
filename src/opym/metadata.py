@@ -402,7 +402,9 @@ def create_processing_log(
         "processing_version": "3.1-selective-channel",
         "processing_date": datetime.now().isoformat(),
         "channels_exported": channels_to_output,
-        "timestamps_source": "parsed_metadata" if metadata_available else "synthesized_no_metadata_file",
+        "timestamps_source": "parsed_metadata"
+        if metadata_available
+        else "synthesized_no_metadata_file",
         "rotate_90_degrees": rotate_90,
         "source_base_file": str(paths.base_file),
         "source_metadata_file": str(paths.metadata_file),

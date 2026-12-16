@@ -12,7 +12,11 @@ levels `0/0`, `0/1`, ...; series "1" its Z-MIP `1/0` (t, c, 1, y, x);
 `.opym_live.json` at the root lists the (t, c) written. A legacy store has its
 multiscales at the root and only the DSR image.
 
-Golden store for consumers' tests: `opym.testing.store`.
+A store the once lane (`opym.dealias_lane.run_once_prod`) wrote carries its record
+`ONCE_MARKER` at the root; `once_product` says whether a store is a finished once
+product.
+
+Golden store for consumers' tests: `opym.testing.store` (also a golden once product).
 """
 
 from __future__ import annotations
@@ -46,6 +50,12 @@ VIEWER_DIR = "viewer"
 DSR_STORE_SUFFIX = "_dsr.ome.zarr"
 MIP_MOVIES_DIR = "mip_movies"
 ALIGNED_STORE_SUFFIX = "_aligned.ome.zarr"
+
+# The once lane's record (`opym.dealias_lane.run_once_prod`) at a store's root. It
+# lives inside the store, so it moves with the store when the store is renamed into
+# the standard path; `once_product` reads it.
+ONCE_MARKER = ".opym_dealias_lane.json"
+ONCE_CREATED_BY = "opym.dealias_lane.run_once_prod"
 
 
 def dsr_store_name(leaf_name: str) -> str:
@@ -128,6 +138,35 @@ def read_progress(out_path: Path | str) -> dict | None:
     """The `.opym_live.json` record ({"state", "n_t", "n_c", "done", ...}), or None."""
     rec = _read_json(Path(out_path) / PROGRESS_NAME)
     return rec if rec is not None else None
+
+
+def once_product(store: Path | str | None) -> dict | None:
+    """The once lane's marker (`ONCE_MARKER`, a dict) when `store` is a finished
+    once product, else None. Finished means all of: the marker parses to a dict
+    whose `created_by` is `ONCE_CREATED_BY`; the progress record's `state` is
+    `"complete"`; the store is processed layout (`is_processed_store`).
+
+    Stdlib only, reads JSON files and never raises: a missing, partial or
+    unreadable store is None. The pipeline consults it before re-processing or
+    exporting over a dataset's store (a once product is current and is left as
+    it is); `route_version`, `n_t_used` and the rest are the marker's fields."""
+    if store is None:
+        return None
+    try:
+        store = Path(store)
+        marker = _read_json(store / ONCE_MARKER)
+        if not isinstance(marker, dict):
+            return None
+        if marker.get("created_by") != ONCE_CREATED_BY:
+            return None
+        progress = read_progress(store)
+        if not isinstance(progress, dict) or progress.get("state") != "complete":
+            return None
+        if not is_processed_store(store):
+            return None
+    except (OSError, TypeError, ValueError, RecursionError):
+        return None
+    return marker
 
 
 def complete_timepoints(progress: dict | None) -> list[int]:

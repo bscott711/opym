@@ -92,10 +92,17 @@ def main():
         "--psf", type=str, default=None, help="Path to PSF file (Enables Decon)"
     )
     parser.add_argument(
-        "--iter", type=int, default=None, help="Decon Iterations (Defaults: 2 for omw, 25 for simple)"
+        "--iter",
+        type=int,
+        default=None,
+        help="Decon Iterations (Defaults: 2 for omw, 25 for simple)",
     )
     parser.add_argument(
-        "--method", type=str, default=DEFAULTS["method"], choices=["simple", "omw"], help="Deconvolution method"
+        "--method",
+        type=str,
+        default=DEFAULTS["method"],
+        choices=["simple", "omw"],
+        help="Deconvolution method",
     )
 
     # Debug
@@ -147,7 +154,9 @@ def main():
             "crop_box": args.roi if args.roi else None,
             # Decon args
             "run_decon": bool(args.psf),
-            "decon_iter": args.iter if args.iter is not None else (2 if args.method == "omw" else 25),
+            "decon_iter": args.iter
+            if args.iter is not None
+            else (2 if args.method == "omw" else 25),
             "rl_method": args.method,
             "psf_path": args.psf,
             "debug": args.debug,
