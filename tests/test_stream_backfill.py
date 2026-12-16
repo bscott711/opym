@@ -20,28 +20,41 @@ import numpy as np
 import pytest
 import zarr
 import zmq
+from numcodecs import Blosc
 
 from opym import lanes
 from opym.stream import backfill_client as bc
-from opym.stream import bfill
+from opym.stream import bfill, rawmirror
 from opym.stream.backfill_receiver import BackfillReceiver
 
 NZ, NY, NX = 4, 5, 6
 
 
+_DEFAULT_CODEC = object()
+
+
 def make_store(
-    path: Path, *, declared_t=3, written=(0, 1, 2), seed=0, shape_yx=(NY, NX)
+    path: Path,
+    *,
+    declared_t=3,
+    written=(0, 1, 2),
+    seed=0,
+    shape_yx=(NY, NX),
+    compressor=_DEFAULT_CODEC,
 ) -> Path:
     """A stand-in for the acquisition writer's store: per-plane chunks, `/` separator,
-    blosc, a small coordinate array, and `.zattrs` multiscales."""
+    blosc (zarr's default; pass `compressor=None` for the real rig's uncompressed `p0`),
+    a small coordinate array, and `.zattrs` multiscales."""
     rng = np.random.default_rng(seed)
     root = zarr.open_group(str(path), mode="w")
+    codec = {} if compressor is _DEFAULT_CODEC else {"compressor": compressor}
     arr = root.create_dataset(
         "p0",
         shape=(declared_t, NZ, *shape_yx),
         chunks=(1, 1, *shape_yx),
         dtype="<u2",
         dimension_separator="/",
+        **codec,
     )
     for t in written:
         arr[t] = rng.integers(1, 4000, size=(NZ, *shape_yx), dtype=np.uint16)
@@ -605,13 +618,115 @@ def test_a_stream_copy_with_a_different_pixel_layout_is_still_a_conflict(world):
     part = _as_stream_copy(make_store(remote_store(world), written=(0,), seed=7))
     zarray = part / "p0" / ".zarray"
     meta = json.loads(zarray.read_text())
-    meta["compressor"] = {
-        "id": "zstd",
-        "level": 1,
-    }  # same shape, different bytes on disk
+    meta["order"] = "F"  # same shape, other bytes on disk
     zarray.write_text(json.dumps(meta))
     res = leaf_report(world.client().run_once(), "cell_001_GFP_488.ome.zarr")
     assert res["result"] == "refused" and "different pixel array" in res["reason"]
+
+
+def test_a_stream_copy_with_only_another_compressor_is_completed(world):
+    """The pixel array's compressor is Argus's choice: it is not compared, and Argus's file stays."""
+    src = make_store(
+        world.local / "exp" / "cell_001_GFP_488.ome.zarr", seed=7, compressor=None
+    )
+    part = _as_stream_copy(
+        make_store(
+            remote_store(world),
+            written=(0,),
+            seed=7,
+            compressor=Blosc(cname="zstd", clevel=1, shuffle=Blosc.SHUFFLE),
+        )
+    )
+    before = (part / "p0" / ".zarray").read_bytes()
+    res = leaf_report(world.client().run_once(), src.name)
+    assert res["result"] == "complete", res
+    assert (part / "p0" / ".zarray").read_bytes() == before
+    assert zarr.open_array(str(part / "p0"), mode="r").compressor.cname == "zstd"
+    assert arrays_equal(src, part)
+    assert bfill.read_marker(part)["written_t"] == [0, 1, 2]
+
+
+# ---------------------------------------------------------------- a compressed live-stream copy (rig p0 is uncompressed)
+
+
+def _rig_store(world, **kw) -> Path:
+    """The PC's store as the real rig writes it: `p0` uncompressed."""
+    kw.setdefault("seed", 7)
+    return make_store(
+        world.local / "exp" / "cell_001_GFP_488.ome.zarr", compressor=None, **kw
+    )
+
+
+def _live_stream_copy(world, rig: Path, timepoints=(0,)) -> Path:
+    """What `opym-receive` leaves: `rawmirror`'s store (Blosc zstd `p0`, tagged), holding the
+    rig's volumes for `timepoints`."""
+    store = remote_store(world)
+    src = zarr.open_array(str(rig / "p0"), mode="r")
+    arr = rawmirror.create_channel_store(
+        store,
+        num_timepoints=src.shape[0],
+        shape_zyx=src.shape[1:],
+        dtype="<u2",
+        z_step_um=0.5,
+        session_id="0eff19b1",
+    )
+    for t in timepoints:
+        rawmirror.write_timepoint(arr, t, src[t])
+    return store
+
+
+def test_a_compressed_stream_copy_is_completed_from_an_uncompressed_rig_store(world):
+    rig = _rig_store(world)
+    assert json.loads((rig / "p0" / ".zarray").read_text())["compressor"] is None
+    part = _live_stream_copy(world, rig)
+    before = (part / "p0" / ".zarray").read_bytes()
+    assert json.loads(before)["compressor"]["cname"] == "zstd"
+    res = leaf_report(world.client().run_once(), rig.name)
+    assert res["result"] == "complete", res
+    assert (part / "p0" / ".zarray").read_bytes() == before  # Argus's own file stays
+    assert zarr.open_array(str(part / "p0"), mode="r").compressor.cname == "zstd"
+    assert arrays_equal(rig, part)
+    marker = bfill.read_marker(part)
+    assert marker["written_t"] == [0, 1, 2]
+    assert marker["completed_stream_copy"]["session_id"] == "0eff19b1"
+
+
+def test_a_marked_compressed_copy_is_topped_up_from_an_uncompressed_rig_store(world):
+    """Marked, so untagged: the rig's `.zarray` (other compressor) must not be written over Argus's,
+    and is not a conflict either."""
+    rig = _rig_store(world, written=(0,))
+    part = _live_stream_copy(world, rig)
+    # a copy an earlier run completed: the acquisition's attributes plus the stream's tag
+    attrs = json.loads((rig / ".zattrs").read_text())
+    attrs["opym"] = {"session_id": "0eff19b1", "output_format": "both"}
+    (part / ".zattrs").write_text(json.dumps(attrs))
+    (part / bfill.MARKER_NAME).write_text(
+        json.dumps(
+            {"format": bfill.MARKER_FORMAT, "state": "complete", "written_t": [0]}
+        )
+    )
+    before = (part / "p0" / ".zarray").read_bytes()
+    arr = zarr.open_array(str(rig / "p0"), mode="r+")  # the acquisition kept going
+    arr[1] = np.full((NZ, NY, NX), 7, np.uint16)
+    arr[2] = np.full((NZ, NY, NX), 9, np.uint16)
+    res = leaf_report(world.client().run_once(), rig.name)
+    assert res["result"] == "complete", res
+    assert (part / "p0" / ".zarray").read_bytes() == before  # never the rig's over it
+    assert zarr.open_array(str(part / "p0"), mode="r").compressor.cname == "zstd"
+    assert bfill.read_marker(part)["written_t"] == [0, 1, 2]
+    assert arrays_equal(rig, part)
+
+
+def test_a_store_backfill_creates_keeps_the_rigs_uncompressed_pixel_array(world):
+    rig = _rig_store(world)
+    res = leaf_report(world.client().run_once(), rig.name)
+    assert res["result"] == "complete", res
+    dst = remote_store(world)
+    assert json.loads((dst / "p0" / ".zarray").read_text())["compressor"] is None
+    assert (dst / "p0" / ".zarray").read_bytes() == (
+        rig / "p0" / ".zarray"
+    ).read_bytes()
+    assert arrays_equal(rig, dst)
 
 
 def test_the_same_zattrs_with_other_spacing_is_not_a_conflict(world):

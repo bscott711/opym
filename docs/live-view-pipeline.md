@@ -46,7 +46,7 @@ Acquisition PC (Windows, pymmcore-gui)
   VolumeAssembler ──> 16 MB z-slabs ──> blosc lz4 ──> 4 SSH links (1 ssh process each)
                                                           │  ~63 MB/s per link
 Argus (micro001)                                          v
-  opym-receive ──> raw OME-Zarr on /dev/shm/opym_stream_stage (1 chunk per plane)
+  opym-receive ──> raw OME-Zarr on /dev/shm/opym_stream_stage (1 chunk per plane, `p0` Blosc zstd-1)
      │   a channel's volume complete: ACK, QC projections, its own live ticket
      v
   queue_live/ (claimed before the backfill queue; LIVE_LEASE.json holds the backfill off)

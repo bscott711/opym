@@ -75,7 +75,6 @@ _COUNT_WORKERS = 32
 _STREAM_TAG = "opym"
 
 
-# Pixel-array .zarray keys that decide what the chunk files mean.
 def _same_bytes(have: bytes, data: bytes, rel: str) -> bool:
     """Equal on disk, or (for zarr's JSON metadata) the same document written with other spacing:
     the live stream wrote compact `.zattrs`, the acquisition writes indented ones."""
@@ -114,6 +113,22 @@ def _coordinate_chunk(
     return all(mine.get(k) == theirs.get(k) for k in _PIXEL_KEYS)
 
 
+def _same_pixels_other_codec(have: bytes, data: bytes) -> bool:
+    """Two `.zarray` documents of the pixel array that agree on every `_PIXEL_KEYS` entry but the
+    compressor, which differs. The compressor of the main array is Argus's own choice (the live stream writes
+    Blosc zstd, the rig's acquisition writer nothing): the chunk files are decoded through zarr,
+    so it never changes the pixels, and Argus's file is kept."""
+    try:
+        mine, theirs = json.loads(have), json.loads(data)
+    except ValueError:
+        return False
+    if not isinstance(mine, dict) or not isinstance(theirs, dict):
+        return False
+    return mine.get("compressor") != theirs.get("compressor") and all(
+        mine.get(k) == theirs.get(k) for k in _PIXEL_KEYS if k != "compressor"
+    )
+
+
 def _benign_meta_diff(rel: str, have: bytes, data: bytes, main_rel: str | None) -> bool:
     """Differences the live stream left in its pre-tag copies (23-24 Sept) that do not touch pixels:
     an `opym` key in `.zattrs`, a missing `_ARRAY_DIMENSIONS` in an array's `.zattrs`, and
@@ -137,6 +152,7 @@ def _benign_meta_diff(rel: str, have: bytes, data: bytes, main_rel: str | None) 
     return False
 
 
+# Pixel-array .zarray keys that decide what the chunk files mean.
 _PIXEL_KEYS = (
     "shape",
     "chunks",
@@ -832,6 +848,12 @@ class BackfillReceiver:
                 continue
             if target.exists():
                 if not _same_bytes(target.read_bytes(), data, rel):
+                    if (
+                        main_rel
+                        and rel == f"{main_rel}/.zarray"
+                        and _same_pixels_other_codec(target.read_bytes(), data)
+                    ):
+                        continue  # Argus's own compressor: keep its file, not the rig's
                     if not tag:
                         if _coordinate_chunk(
                             dest, rel, main_rel, header.get("files", [])
@@ -848,7 +870,8 @@ class BackfillReceiver:
                             "state": bfill.CONFLICT,
                         }
                     # The live stream's copy of this run: its pixel array must mean the same
-                    # bytes; its other small files give way to the acquisition's own.
+                    # pixels (any compressor, handled above); its other small files give way
+                    # to the acquisition's own.
                     if main_rel and rel == f"{main_rel}/.zarray":
                         try:
                             mine, theirs = (

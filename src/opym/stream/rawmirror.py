@@ -4,7 +4,8 @@ Raw OME-Zarr mirror writer for the real-time stream receiver.
 
 Writes each channel's raw, un-rotated `(T, Z, Y, X)` volumes directly into a
 `<base_name>_<channel_name>.ome.zarr` store on GPFS -- the same directory
-name, zarr v2 layout, and per-plane chunking that a completed Globus
+name, zarr v2 layout, and per-plane chunking (the pixel array is
+compressed, which the acquisition writer's is not) that a completed Globus
 transfer already leaves behind for the newer pymmcore-based MDA writer (see
 `opym.discovery`'s `KIND_ZARR_PRECROPPED`). Writing to that exact shape
 means `opym.discovery.is_zarr_leaf_dataset_dir` /
@@ -27,6 +28,7 @@ from pathlib import Path
 
 import numpy as np
 import zarr
+from numcodecs import Blosc
 
 from .protocol import epoch_s_or_none
 
@@ -54,6 +56,11 @@ _ZATTRS = {
         }
     ]
 }
+
+# Argus's own choice for the raw `p0` of a live-stream store (the rig's acquisition writer
+# leaves it uncompressed). zstd level 1 with byte shuffle: ratio about 3 on OPM volumes and
+# well over three times the live rate in encode speed; the PetaKit readers decode it.
+RAW_COMPRESSOR = Blosc(cname="zstd", clevel=1, shuffle=Blosc.SHUFFLE)
 
 # Final-output formats a client may request for the processed (DSR) result.
 # Recorded on the raw store as `.zattrs["opym"]["output_format"]` so the
@@ -122,6 +129,11 @@ def create_channel_store(
     chunk shape (e.g. `channel_store_timepoints`'s "count numbered
     subdirectories" logic) needs a special case for stream-written stores.
 
+    `p0` is compressed with `RAW_COMPRESSOR`, Argus's own choice: the
+    acquisition writer's `p0` is uncompressed, and the SSH backfill does not
+    compare the pixel array's compressor (it keeps this store's `.zarray`).
+    A store that already exists keeps the codec it was created with.
+
     The `p0` array is created (and reopened) before `.zattrs` is written,
     and `.zattrs` is written last -- `_zarr_store_is_ready` treats a store
     with `.zgroup` but no `.zattrs`/pixel array as still-arriving and
@@ -140,7 +152,7 @@ def create_channel_store(
         shape=(num_timepoints, nz, ny, nx),
         chunks=(1, 1, ny, nx),
         dtype=np.dtype(dtype),
-        compressor=None,
+        compressor=RAW_COMPRESSOR,
         dimension_separator="/",
     )
     expected_shape = (num_timepoints, nz, ny, nx)
@@ -206,7 +218,7 @@ def _epoch_array(store_path: Path, n_t: int | None = None) -> zarr.Array:
         chunks=(1,),
         dtype="float64",
         fill_value=float("nan"),
-        compressor=None,
+        compressor=None,  # must stay raw: zarr-free readers (read_f8_array) refuse a codec
     )
     arr.attrs.update(
         {

@@ -133,6 +133,53 @@ def test_read_oriented_for_decon(eng, tmp_path, compressor):
     np.testing.assert_array_equal(got, np.flip(raw[1].transpose(2, 1, 0), axis=0))
 
 
+def test_read_a_stream_written_raw_store_oriented_for_decon(eng, tmp_path):
+    """The live stream's raw `p0` (Blosc zstd, from `rawmirror`) at a realistic plane size reads
+    through the mex exactly like the numpy volume, with the same transform as above."""
+    import matlab
+
+    from opym.stream import rawmirror
+
+    nt, nz, ny, nx = 2, 4, 490, 1458
+    rng = np.random.default_rng(3)
+    yy, xx = np.mgrid[0:ny, 0:nx]
+    smooth = 1000 + 500 * np.sin(yy / 40.0) + 400 * np.cos(xx / 90.0)
+    store = tmp_path / "cell_488.ome.zarr"
+    arr = rawmirror.create_channel_store(
+        store,
+        num_timepoints=nt,
+        shape_zyx=(nz, ny, nx),
+        dtype="uint16",
+        z_step_um=0.5,
+    )
+    raw = np.stack(
+        [
+            (smooth[None] + 5 * z + rng.normal(0, 20, (nz, ny, nx))).astype(np.uint16)
+            for z in range(nt)
+        ]
+    )
+    for t in range(nt):
+        rawmirror.write_timepoint(arr, t, raw[t])
+    zarray = json.loads((store / "p0" / ".zarray").read_text())
+    assert zarray["compressor"]["id"] == "blosc"
+    assert zarray["compressor"]["cname"] == "zstd"
+    chunk = store / "p0" / "0" / "0" / "0" / "0"
+    assert chunk.stat().st_size < ny * nx * 2  # it really compressed
+
+    for t in range(nt):
+        got = np.asarray(
+            eng.parallelReadZarr(
+                str(store / "p0"),
+                "leadingIndex",
+                matlab.double([t + 1]),
+                "orientForDecon",
+                True,
+            )
+        )
+        assert got.shape == (nx, ny, nz)
+        np.testing.assert_array_equal(got, np.flip(raw[t].transpose(2, 1, 0), axis=0))
+
+
 def _processed(tmp_path, shape):
     from opym.ome_zarr_writer import create_processed_store
 
