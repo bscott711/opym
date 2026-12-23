@@ -38,11 +38,14 @@ now `import opym...` and pin it by SHA; the mirrors are deleted. No version bump
 - `opym.testing` (#81 to #84): golden vectors for the wire, display, store and reader contracts, imported by the consumers' tests.
 
 ### Changed
+- A store the SSH backfill creates from an uncompressed rig `p0` (3 or more dimensions, no chunks already on Argus) is written with
+  `rawmirror.RAW_COMPRESSOR` (Blosc zstd level 1) instead of the rig's `.zarray` verbatim; existing stores, other sender codecs and
+  coordinate arrays are unchanged. Restart `opym-receive-backfill` to pick it up.
 - The live stream's raw `p0` is compressed with Blosc zstd level 1 and byte shuffle (`rawmirror.RAW_COMPRESSOR`; ratio about 3,
   encode well above the live rate, read by PetaKit's mex unchanged). `t_epoch_s` and `z` are unchanged; a store that already
   exists keeps its codec. The SSH backfill no longer compares the pixel array's compressor (`_meta_apply`: Argus keeps its
   `.zarray`, tagged or marked store alike), so a Blosc stream copy is completed from the rig's uncompressed store instead of
-  refused; any other difference is still a conflict, and stores backfill creates stay uncompressed. Restart `opym-receive` and
+  refused; any other difference is still a conflict, and stores backfill creates stayed uncompressed (see the next entry up). Restart `opym-receive` and
   `opym-receive-backfill` together: an older backfill receiver refuses a compressed stream copy.
 - FRAME time (#83, ING-F1): the receiver takes the epoch from `timestamp` when it is epoch seconds, else from `acq_first_s`
   (logged once per session), else records no time and warns once per session; `rawmirror.write_epoch` refuses values outside

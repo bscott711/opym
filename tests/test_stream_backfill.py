@@ -717,16 +717,101 @@ def test_a_marked_compressed_copy_is_topped_up_from_an_uncompressed_rig_store(wo
     assert arrays_equal(rig, part)
 
 
-def test_a_store_backfill_creates_keeps_the_rigs_uncompressed_pixel_array(world):
+def _zarray(path: Path) -> dict:
+    return json.loads((path / ".zarray").read_text())
+
+
+def test_a_store_backfill_creates_from_an_uncompressed_rig_store_is_compressed(world):
     rig = _rig_store(world)
+    assert _zarray(rig / "p0")["compressor"] is None
     res = leaf_report(world.client().run_once(), rig.name)
     assert res["result"] == "complete", res
     dst = remote_store(world)
-    assert json.loads((dst / "p0" / ".zarray").read_text())["compressor"] is None
+    want = {**_zarray(rig / "p0"), "compressor": rawmirror.RAW_COMPRESSOR.get_config()}
+    assert _zarray(dst / "p0") == want  # every other key as the rig sent it
+    assert (dst / "z" / ".zarray").read_bytes() == (rig / "z" / ".zarray").read_bytes()
+    assert arrays_equal(rig, dst)
+    assert bfill.read_marker(dst)["written_t"] == [0, 1, 2]
+
+
+def test_an_interrupted_uncompressed_rig_store_resumes_compressed(world, monkeypatch):
+    rig = _rig_store(world)
+    c1 = world.client(slab_bytes=NY * NX * 2)
+    sent = []
+    real = c1._send_slab
+
+    def flaky(key, header, payload, inflight, attempts):
+        if len(sent) >= 5:
+            raise bc.BackfillError("simulated tunnel failure")
+        sent.append(key)
+        real(key, header, payload, inflight, attempts)
+
+    monkeypatch.setattr(c1, "_send_slab", flaky)
+    res = leaf_report(c1.run_once(), rig.name)
+    assert res["result"] == "refused", res
+    dst = remote_store(world)
+    assert _zarray(dst / "p0")["compressor"] == rawmirror.RAW_COMPRESSOR.get_config()
+    res = leaf_report(world.client().run_once(), rig.name)
+    assert res["result"] == "complete", res
+    assert _zarray(dst / "p0")["compressor"] == rawmirror.RAW_COMPRESSOR.get_config()
+    assert arrays_equal(rig, dst)
+
+
+def test_an_uncompressed_store_already_on_argus_is_topped_up_and_stays_uncompressed(
+    world,
+):
+    rig = _rig_store(world, written=(0,))
+    dst = remote_store(world)
+    shutil.copytree(rig, dst)  # what an earlier backfill left: partly complete
+    before = (dst / "p0" / ".zarray").read_bytes()
+    arr = zarr.open_array(str(rig / "p0"), mode="r+")  # the acquisition kept going
+    arr[1] = np.full((NZ, NY, NX), 7, np.uint16)
+    arr[2] = np.full((NZ, NY, NX), 9, np.uint16)
+    res = leaf_report(world.client().run_once(), rig.name)
+    assert res["result"] == "complete", res
+    assert (dst / "p0" / ".zarray").read_bytes() == before
+    assert zarr.open_array(str(dst / "p0"), mode="r").compressor is None
+    assert arrays_equal(rig, dst)
+    assert bfill.read_marker(dst)["written_t"] == [0, 1, 2]
+
+
+def test_chunks_on_argus_without_their_zarray_are_not_labelled_compressed(world):
+    """Chunks written under an unknown codec must keep the rig's (uncompressed) label."""
+    rig = _rig_store(world)
+    dst = remote_store(world)
+    shutil.copytree(
+        rig, dst, ignore=lambda d, names: [n for n in names if n == ".zattrs"]
+    )
+    (dst / "p0" / ".zarray").unlink()
+    lock = dst / bfill.LOCK_NAME  # a run of ours that was cut off, as in the test above
+    lock.write_text("another-pc")
+    old = time.time() - 3600
+    os.utime(lock, (old, old))
+    res = leaf_report(world.client().run_once(), rig.name)
+    assert res["result"] == "complete", res
     assert (dst / "p0" / ".zarray").read_bytes() == (
         rig / "p0" / ".zarray"
     ).read_bytes()
     assert arrays_equal(rig, dst)
+
+
+def test_a_3d_uncompressed_rig_store_is_created_compressed(world):
+    src = world.local / "exp" / "test_001_GFP_488.ome.zarr"
+    root = zarr.open_group(str(src), mode="w")
+    vol = root.create_dataset(
+        "p0",
+        shape=(NZ, NY, NX),
+        chunks=(1, NY, NX),
+        dtype="<u2",
+        dimension_separator="/",
+        compressor=None,
+    )
+    vol[...] = np.random.default_rng(5).integers(1, 4000, (NZ, NY, NX), np.uint16)
+    res = leaf_report(world.client().run_once(), src.name)
+    assert res["result"] == "complete", res
+    dst = world.remote / "exp" / src.name
+    assert _zarray(dst / "p0")["compressor"] == rawmirror.RAW_COMPRESSOR.get_config()
+    assert arrays_equal(src, dst)
 
 
 def test_the_same_zattrs_with_other_spacing_is_not_a_conflict(world):

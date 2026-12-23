@@ -31,7 +31,7 @@ Argus (feature `run_log`).
 
 Real data (2026-10-15, two stores of `20260928-SVO-.../Cell_005`, 13 timepoints): every one of the 1,104 and 972 files
 is **byte-identical** to the source (`diff -rq` finds only the marker; this was a store Argus created from the rig's
-files, which are copied verbatim. A live-stream copy keeps its own `p0/.zarray`, see below), 2.95 GB of volumes crossed as 1.13 GB (blosc),
+files, copied verbatim; since then a store created from an uncompressed `p0` gets Blosc zstd, and a live-stream copy keeps its own `p0/.zarray`, see below), 2.95 GB of volumes crossed as 1.13 GB (blosc),
 all 13 volumes verified by readback.
 
 ### Guarantees
@@ -40,7 +40,9 @@ all 13 volumes verified by readback.
   order, separator) differs is `conflict`. The pixel array's compressor is not compared: the live stream writes `p0`
   as Blosc zstd and the rig's is uncompressed, so Argus keeps its own `.zarray` (the rig's is never written over it) and
   the volumes are written and read back through zarr. A store backfill creates itself gets the rig's `.zarray`
-  verbatim, uncompressed. Coordinate arrays are still compared on the compressor too. Small metadata files are compared as parsed JSON: a difference is a refusal,
+  with the live stream's codec (Blosc zstd level 1, `rawmirror.RAW_COMPRESSOR`) when the rig's `p0` is uncompressed and
+  has at least 3 dimensions, so its volumes are written compressed; any other codec, a coordinate array, and a
+  `p0` whose chunks are already on Argus without a `.zarray` are written as the rig sent them. Coordinate arrays are still compared on the compressor too. Small metadata files are compared as parsed JSON: a difference is a refusal,
   except what the live stream is known to have written differently (its `opym` tags, `fill_value` 0.0 on `z`, a missing
   `_ARRAY_DIMENSIONS`, zero-based `z` values), which the acquisition's own files replace. Chunks already present are
   never rewritten; the stream's partial copies are completed in place. Coordinate chunks are replaced only after the
