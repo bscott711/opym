@@ -99,7 +99,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run(args: argparse.Namespace) -> int:
-
     if not 1 <= args.threads <= 16:
         raise _Usage("--threads must be 1 to 16")
     if args.apply and args.journal is None:
