@@ -35,6 +35,7 @@ now `import opym...` and pin it by SHA; the mirrors are deleted. No version bump
 - `opym.timeline` (#81, #85): zarr-free time readers, `times_from_arrays`, `record_from_arrays`, `time_record`, `combine_stores`,
   public `known_time` and a `reader=` hook on `read_raw_times` / `from_raw_stores` / `resolve_times`, so a consumer with its own
   array reader (ChimeraX, the rig's blosc-compressed `t`) no longer needs the private `_known`.
+- Read-only readers for opym-dashboard: `opym.supervisor_status` (new light module; `read_supervisor_status` returns the queue depths, each server's state and the file's age, or "not reporting" with a reason when `supervisor_status.json` is missing, unreadable, invalid or older than `STALE_S`; the supervisor now writes the file from the same `ServerStatus` / `SupervisorStatus` dataclasses, bytes unchanged) and, in `opym.stream.live_status`, `read_qc_latest`, `read_qc_tail`, `QCVerdict`, `QC_VERDICTS`, `QC_DIR` and `qc_dir_for_leaf` for CORE's live QC output (`qc_latest.json`, `live_qc.jsonl`). QC records carry no wall-clock time, so `QCVerdict.time` is the mtime of `qc_latest.json`.
 - `opym.testing` (#81 to #84): golden vectors for the wire, display, store and reader contracts, imported by the consumers' tests.
 
 ### Changed
