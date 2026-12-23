@@ -178,8 +178,10 @@ def _with_argus_codec(dest: Path, rel: str, data: bytes, files: list[dict]) -> b
         for entry in os.scandir(adir):  # direct entries only: never walk the chunks
             if _CHUNK_NAME.fullmatch(entry.name):  # `0/` or `0.0.0`, not `.zarray`, `z`
                 return data
+    except FileNotFoundError:
+        pass  # a new store: nothing there yet
     except OSError:
-        pass
+        return data  # cannot tell whether chunks exist: keep the sender's label
     doc["compressor"] = RAW_COMPRESSOR.get_config()
     return json.dumps(doc).encode()
 

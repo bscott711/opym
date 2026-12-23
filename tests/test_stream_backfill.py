@@ -24,7 +24,7 @@ from numcodecs import Blosc
 
 from opym import lanes
 from opym.stream import backfill_client as bc
-from opym.stream import bfill, rawmirror
+from opym.stream import backfill_receiver, bfill, rawmirror
 from opym.stream.backfill_receiver import BackfillReceiver
 
 NZ, NY, NX = 4, 5, 6
@@ -793,6 +793,23 @@ def test_chunks_on_argus_without_their_zarray_are_not_labelled_compressed(world)
         rig / "p0" / ".zarray"
     ).read_bytes()
     assert arrays_equal(rig, dst)
+
+
+def test_an_array_directory_that_cannot_be_listed_keeps_the_senders_codec(
+    tmp_path, monkeypatch
+):
+    """Unknown is not empty: Blosc is only claimed when the directory is known to hold no chunks."""
+    data = json.dumps({"shape": [1, 2, 3, 4], "compressor": None}).encode()
+    files = [{"rel": "p0/.zarray", "data": data}]
+    out = backfill_receiver._with_argus_codec(tmp_path, "p0/.zarray", data, files)
+    assert json.loads(out)["compressor"]["cname"] == "zstd"  # not there yet: new store
+
+    def stale(path):
+        raise OSError(116, "Stale file handle")
+
+    monkeypatch.setattr(backfill_receiver.os, "scandir", stale)
+    out = backfill_receiver._with_argus_codec(tmp_path, "p0/.zarray", data, files)
+    assert out == data
 
 
 def test_a_3d_uncompressed_rig_store_is_created_compressed(world):
