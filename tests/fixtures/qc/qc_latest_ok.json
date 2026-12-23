@@ -1,0 +1,1 @@
+{"seq": 2, "session_id": "7c8b4532-50ef-4c0f-b32c-c954a39648e7", "base_name": "Volume_minute_009", "t": 0, "stage": "dsr", "verdict": "ok", "flags": [], "advice": [], "boxes": {"mNG_488nm": {"found": false}}, "voxel_um": 0.136, "y_flipped": true, "compute_s": 0.03, "latency_s": 0.39}

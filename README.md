@@ -113,7 +113,7 @@ Golden vectors for them are in `opym.testing`, which the consumers' tests import
 | `opym.stream.backfill_client` | THE backfill sender | pymmcore-gui (wrapper) |
 | `opym.stream.backfill_runs` | backfill run-record readers, action and result vocabulary | opym-dashboard |
 | `opym.stream.outcome` | per-session outcome record and `stream_health.json` readers | opym-dashboard |
-| `opym.stream.live_status` | live pointer, status and view-buffer names, heartbeat and staleness rule | opym-dashboard, CORE |
+| `opym.stream.live_status` | live pointer, status and view-buffer names, heartbeat and staleness rule; the live QC output: `QC_DIR`, `qc_dir_for_leaf`, the verdict vocabulary `QC_VERDICTS`, and the read-only readers `read_qc_latest` (latest verdict of `qc_latest.json`) and `read_qc_tail` (last N verdicts of `live_qc.jsonl`, read from the end), both returning the frozen `QCVerdict` (the records are written by CORE's `celldet.liveqc`) | opym-dashboard, CORE |
 | `opym.stream.qcproj` | raw-projection sidecar for the live QC | CORE |
 | `opym.registry` | the registry schema and writer, `RegistryReader` / `connect_ro`, stage and status vocabulary, key codec | opym-dashboard, opym-viewer, CORE, bioimaging |
 | `opym.timeline` | acquisition times: zarr-free readers, relative-time rules, the `opym_time` record, the `reader=` hook | cell-cinema, opym-dashboard, bioimaging |
@@ -123,6 +123,7 @@ Golden vectors for them are in `opym.testing`, which the consumers' tests import
 | `opym.metadata` | MDA settings and the one z-step reader (`parse_z_step`, `zarr_fallback_z_step`) | bioimaging |
 | `opym.utils` | `resolve_output_base`, rot90 orientation for DSR and decon | opym-dashboard, opym-viewer, bioimaging |
 | `opym.lanes` | jobs directory, live lease and backfill admission constants | naparym-live, bioimaging, CORE, opym-dashboard |
+| `opym.supervisor_status` | the fields of `supervisor_status.json` (`ServerStatus`, `SupervisorStatus`: the one definition the supervisor in `opym.local_gpu_worker` writes from) and the read-only reader `read_supervisor_status`: queue depths, each server's state, the file's age, or "not reporting" with a reason (`missing`, `unreadable`, `invalid`, `stale`; `STALE_S` = 30 s by default) | opym-dashboard |
 | `opym.decon_config` | decon parameters, fingerprint, voxel constants | bioimaging, CORE |
 | `opym.psf_map` | the per-channel PSF map (`OPYM_DECON_PSF_MAP`): excitation-nm resolution of a channel label to its PSF, load-time checks, the content signature the decon fingerprint appends | bioimaging (via `opym.decon_config`) |
 | `opym.dealias_lane`, `dealias_tiff` | the once lane (`run_once_prod`, its record); its read-only OME-TIFF (MMStack) raw input `open_tiff_raw`: the crop and channel map from the directory PetaKit read, the z step from `AcqSettings.txt` only, a timepoint only when all its planes are on disk | bioimaging (once roll) |

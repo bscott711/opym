@@ -51,7 +51,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from opym import lanes
+from opym import lanes, supervisor_status
 from opym.consolidate import run_pending_consolidations
 
 # Dynamically locate the opym installation directory
@@ -909,39 +909,39 @@ class ServerSupervisor:
         for slot in self.slots:
             claim = self._read_claim(slot) if slot.proc is not None else None
             servers.append(
-                {
-                    "server_id": slot.server_id,
-                    "cuda_device": slot.cuda_device,
-                    "running": slot.proc is not None,
-                    "pid": slot.proc.pid if slot.proc is not None else None,
-                    "consecutive_failures": slot.consecutive_failures,
-                    "next_launch_at": slot.next_launch_at,
-                    "ticket": claim.ticket if claim else None,
-                    "lane": claim.lane if claim else None,
-                    "claimed_at": claim.claimed_at if claim else None,
-                    "idle_s": slot.idle_s,
-                    "suspected_hang": slot.hang_flagged_ticket is not None,
-                    "last_exit_code": slot.last_exit_code,
-                    "launch_env_broken": slot.last_exit_code == LAUNCH_ENV_BROKEN_RC,
-                }
+                supervisor_status.ServerStatus(
+                    server_id=slot.server_id,
+                    cuda_device=slot.cuda_device,
+                    running=slot.proc is not None,
+                    pid=slot.proc.pid if slot.proc is not None else None,
+                    consecutive_failures=slot.consecutive_failures,
+                    next_launch_at=slot.next_launch_at,
+                    ticket=claim.ticket if claim else None,
+                    lane=claim.lane if claim else None,
+                    claimed_at=claim.claimed_at if claim else None,
+                    idle_s=slot.idle_s,
+                    suspected_hang=slot.hang_flagged_ticket is not None,
+                    last_exit_code=slot.last_exit_code,
+                    launch_env_broken=slot.last_exit_code == LAUNCH_ENV_BROKEN_RC,
+                )
             )
         tmp = self.base_dir / ".supervisor_status.json.tmp"
-        status = {
-            "updated_at": now,
-            "live_lease_active": self._lease_active(),
-            "warm_lease_active": self._warm_active(),
-            "live_queued": sum(
+        status = supervisor_status.SupervisorStatus(
+            updated_at=now,
+            live_lease_active=self._lease_active(),
+            warm_lease_active=self._warm_active(),
+            live_queued=sum(
                 1
                 for p in self.live_queue_dir.glob("*.json")
                 if not p.name.startswith(".")
             ),
-            "backfill_queued": sum(
+            backfill_queued=sum(
                 1 for p in self.queue_dir.glob("*.json") if not p.name.startswith(".")
             ),
-            "servers": servers,
-        }
-        tmp.write_text(json.dumps(status, indent=1))
-        os.replace(tmp, self.base_dir / "supervisor_status.json")
+            servers=tuple(servers),
+        )
+        tmp.write_text(json.dumps(status.to_record(), indent=1))
+        os.replace(tmp, self.base_dir / supervisor_status.STATUS_NAME)
 
 
 def process_queue(idle_timeout_sec: int = 300, poll_interval: int = 2):

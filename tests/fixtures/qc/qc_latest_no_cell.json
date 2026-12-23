@@ -1,0 +1,1 @@
+{"seq": 2, "session_id": "f0799f6b-79e1-43fb-8a7a-8952b3e83eb1", "base_name": "bead", "t": 0, "stage": "dsr", "verdict": "no_cell", "flags": ["no_cell"], "advice": [], "boxes": {"mNG_488nm": {"found": false}}, "voxel_um": 0.136, "y_flipped": true, "compute_s": 0.061, "latency_s": 0.448}
