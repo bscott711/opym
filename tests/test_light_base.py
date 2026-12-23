@@ -61,6 +61,19 @@ LIGHT_MODULES = [
     "opym.testing.align",
     "opym.testing.readers",
     "opym.testing.stream",
+    "opym.recompress",
+    "opym.recompress.chunks",
+    "opym.recompress.fsops",
+    "opym.recompress.busy",
+    "opym.recompress.once",
+    "opym.recompress.pause",
+    "opym.recompress.copy",
+    "opym.recompress.verify",
+    "opym.recompress.journal",
+    "opym.recompress.report",
+    "opym.recompress.reconcile",
+    "opym.recompress.runner",
+    "opym.recompress.cli",
 ]
 
 HEAVY = [

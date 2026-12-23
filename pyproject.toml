@@ -107,6 +107,7 @@ dev = [
 # and clients, [server] for the receivers and the GPU worker.
 opym = "opym.cli:main"
 opym-add-times = "opym.add_times:main"
+opym-recompress-raw = "opym.recompress.cli:main"
 opym-register = "opym.register:main"
 opym-align = "opym.align.cli:main"
 opym-backfill-send = "opym.stream.backfill_client:main"
