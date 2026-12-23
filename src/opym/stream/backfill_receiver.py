@@ -41,6 +41,7 @@ import logging
 import math
 import os
 import queue
+import re
 import socket
 import sqlite3
 import threading
@@ -57,6 +58,7 @@ import zmq
 from opym import lanes
 from opym.stream import bfill
 from opym.stream.backfill_runs import RunRecords, default_runs_dir
+from opym.stream.rawmirror import RAW_COMPRESSOR
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +129,61 @@ def _same_pixels_other_codec(have: bytes, data: bytes) -> bool:
     return mine.get("compressor") != theirs.get("compressor") and all(
         mine.get(k) == theirs.get(k) for k in _PIXEL_KEYS if k != "compressor"
     )
+
+
+_CHUNK_NAME = re.compile(r"\d+(\.\d+)*")
+
+
+def _sent_pixel_zarray(files: list[dict]) -> str | None:
+    """Relpath of the pixel array's `.zarray` among the files sent: the most dimensions, then the
+    largest shape (the rule of `bfill.main_array_rel`, applied to the request, since the store
+    on Argus may be new or cut off)."""
+    best: tuple[tuple[int, int], str] | None = None
+    for f in files:
+        rel = f["rel"]
+        if Path(rel).name != ".zarray":
+            continue
+        try:
+            shape = json.loads(f["data"]).get("shape", [])
+        except (ValueError, AttributeError, TypeError):
+            continue
+        key = (len(shape), math.prod(shape) if shape else 0)
+        if best is None or key > best[0]:
+            best = (key, rel)
+    return best[1] if best else None
+
+
+def _with_argus_codec(dest: Path, rel: str, data: bytes, files: list[dict]) -> bytes:
+    """The `.zarray` to write for a pixel array Argus is creating. The rig writes `p0`
+    uncompressed; the live stream's copy is Blosc zstd (`rawmirror.RAW_COMPRESSOR`), so a store we
+    create gets that codec and its volumes are written compressed through zarr. Kept as sent:
+    any sender codec or filter, an array under 3 dimensions (zarr-free readers refuse a codec
+    on coordinate arrays), and an array whose directory already holds chunks (written under
+    a codec we cannot know, so labelling them Blosc would make them unreadable)."""
+    if rel != _sent_pixel_zarray(files):
+        return data
+    try:
+        doc = json.loads(data)
+    except ValueError:
+        return data
+    if (
+        not isinstance(doc, dict)
+        or doc.get("compressor") is not None
+        or doc.get("filters")
+        or len(doc.get("shape", [])) < 3
+    ):
+        return data
+    adir = (dest / rel).parent
+    try:
+        for entry in os.scandir(adir):  # direct entries only: never walk the chunks
+            if _CHUNK_NAME.fullmatch(entry.name):  # `0/` or `0.0.0`, not `.zarray`, `z`
+                return data
+    except FileNotFoundError:
+        pass  # a new store: nothing there yet
+    except OSError:
+        return data  # cannot tell whether chunks exist: keep the sender's label
+    doc["compressor"] = RAW_COMPRESSOR.get_config()
+    return json.dumps(doc).encode()
 
 
 def _benign_meta_diff(rel: str, have: bytes, data: bytes, main_rel: str | None) -> bool:
@@ -895,7 +952,9 @@ class BackfillReceiver:
                         dest, {"session_id": tag["session_id"], "replaced": []}
                     )["replaced"].append(rel)
                 continue
-            bfill.atomic_write(target, data)
+            bfill.atomic_write(
+                target, _with_argus_codec(dest, rel, data, header.get("files", []))
+            )
             if tag:
                 self._adopted.setdefault(
                     dest, {"session_id": tag["session_id"], "replaced": []}
