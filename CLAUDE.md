@@ -39,6 +39,7 @@ Review and plan: [docs/review/2026-11-review.md](docs/review/2026-11-review.md),
 
 ## Gotchas
 
+- Raw recompress: `opym-recompress-raw` (docs/RAW_RECOMPRESS.md) is dry run unless `--apply`; a real roll over `/mmfs1` is an ops run with its own authorization, never part of a code run.
 - Channel alignment lives in `opym.align` (sidecar, store, shift, export, model, napari widget, `opym-align`); it replaces channelaligner.
   GUI tests: `tests/run_gui_tests.sh` (Xvfb, software GL), not bare pytest.
 - Channel 2 is magenta everywhere (viewers, OME metadata, movies); never red-green.

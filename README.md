@@ -90,6 +90,7 @@ neither is installed by this package.
 | `opym-live-trace` | `opym.stream.trace_report:main` | Where each timepoint spent its time, per hop. |
 | `opym-stream-watch` | `opym.stream.client:main` | Stream a local zarr store (acquisition-PC side). |
 | `opym-add-times` | `opym.add_times:main` | Write real per-volume acquisition times into existing processed stores (dry run unless `--apply`). |
+| `opym-recompress-raw` | `opym.recompress.cli:main` | Recompress the uncompressed `p0` of existing raw zarr stores in place, verified per chunk (dry run unless `--apply`). See docs/RAW_RECOMPRESS.md. |
 | `opym-align` | `opym.align.cli:main` | Manual channel alignment: `show STORE` opens napari with the alignment dock (needs napari and qtpy in the same environment: argus-desktop's napari runtime has them, and `tests/run_gui_tests.sh` builds such an env), `export STORE` writes the aligned copy from the saved sidecar (see "Channel registration"). |
 | `opym-register` | `opym.register:main` | Estimate the camera-to-camera shift of a processed store's channels and write it as the `<stem>.align.json` sidecar (dry run unless `--apply`; see "Channel registration"). |
 | `opym-receive-backfill` | `opym.stream.backfill_receiver:main` | Receive finished OME-Zarr acquisitions from the acquisition PC over SSH, verified by readback (see [docs/SSH_BACKFILL.md](docs/SSH_BACKFILL.md)). |
@@ -99,6 +100,8 @@ This package declares all of these commands (`pyproject.toml`, `[project.scripts
 dependency, declares only its own `opym-backfill` (the bulk backfill driver) and `opym-storage-triage`. Each command needs the
 extra that goes with it: `stream` for the senders and clients, `server` for the receivers and the GPU worker. Every command
 can also be run from a plain checkout as `python -m <module>`, for example `python -m opym.stream.receiver`.
+
+In-place recompression of existing raw zarr stores: [docs/RAW_RECOMPRESS.md](docs/RAW_RECOMPRESS.md).
 
 ## Contract modules
 
