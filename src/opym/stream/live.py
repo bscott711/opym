@@ -78,6 +78,7 @@ from opym.stream.live_status import (  # noqa: F401
     LIVE_STATUS_STALE_S,
     QC_LATEST_NAME,
     live_status_is_fresh,
+    qc_dir_for_leaf,
     read_live_status,
 )
 from opym.utils import resolve_output_base
@@ -107,7 +108,7 @@ def live_viewer_store(dest_leaf: Path) -> Path:
 
 def live_qc_dir(dest_leaf: Path) -> Path:
     """Live QC output for a streamed dataset, next to its `viewer/` store."""
-    return resolve_output_base(Path(dest_leaf)) / "qc"
+    return qc_dir_for_leaf(dest_leaf)
 
 
 def channel_label(name: str) -> str:
