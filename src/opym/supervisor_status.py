@@ -9,13 +9,19 @@ read-only reader that never raises. It is light: standard library and
 from __future__ import annotations
 
 import dataclasses
-import json
-import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from opym import lanes
+from opym._status_file import (
+    REASON_INVALID,
+    REASON_MISSING,
+    REASON_STALE,
+    REASON_UNREADABLE,
+    is_number,
+    read,
+    resolve,
+)
 
 __all__ = [
     "REASON_INVALID",
@@ -34,14 +40,6 @@ __all__ = [
 STATUS_NAME = "supervisor_status.json"
 # Older than this counts as not reporting.
 STALE_S = 30.0
-REASON_MISSING = "missing"
-REASON_UNREADABLE = "unreadable"
-REASON_INVALID = "invalid"
-REASON_STALE = "stale"
-
-
-def _is_number(v: Any) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 @dataclass(frozen=True)
@@ -90,7 +88,7 @@ class SupervisorStatus:
     def from_record(cls, rec: dict) -> SupervisorStatus:
         if not isinstance(rec, dict):
             raise ValueError("status record is not an object")
-        if not _is_number(rec.get("updated_at")):
+        if not is_number(rec.get("updated_at")):
             raise ValueError("updated_at is not a number")
         servers = rec.get("servers", [])
         if not isinstance(servers, list) or not all(
@@ -132,27 +130,10 @@ def read_supervisor_status(
     """Read the supervisor's status file. Never raises, never writes.
 
     `path` is the file or a jobs directory holding it (default `status_path()`).
+    A file dated in the future is `invalid`.
     """
-    p = Path(path) if path is not None else status_path()
-    if p.is_dir():
-        p = p / STATUS_NAME
-
-    def bad(reason: str) -> SupervisorReading:
-        return SupervisorReading(False, reason, None, None, p)
-
-    try:
-        text = p.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return bad(REASON_MISSING)
-    except UnicodeDecodeError:
-        return bad(REASON_INVALID)
-    except OSError:
-        return bad(REASON_UNREADABLE)
-    try:
-        status = SupervisorStatus.from_record(json.loads(text))
-    except (ValueError, TypeError, AttributeError):
-        return bad(REASON_INVALID)
-    age_s = (time.time() if now is None else now) - status.updated_at
-    if age_s > stale_after_s:
-        return SupervisorReading(False, REASON_STALE, status, age_s, p)
-    return SupervisorReading(True, "", status, age_s, p)
+    p = resolve(path if path is not None else status_path(), STATUS_NAME)
+    reason, status, age_s = read(
+        p, SupervisorStatus.from_record, now=now, stale_after_s=stale_after_s
+    )
+    return SupervisorReading(reason == "", reason, status, age_s, p)
