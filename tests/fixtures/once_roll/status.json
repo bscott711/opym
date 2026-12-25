@@ -1,0 +1,189 @@
+{
+ "updated_at": "2026-12-25T19:05:13Z",
+ "ledger": "/mmfs2/scratch/SDSMT.LOCAL/bscott/opym_backfill/once_roll/ledger.sqlite3",
+ "config": {
+  "gpus": [
+   "0",
+   "1"
+  ],
+  "keep_old": false,
+  "hold": [],
+  "only": null,
+  "swap": true,
+  "tiff_keys": [
+   "/mmfs1/scratch/jacks.local/microscopy/20250917_ND_LatB_CaV-dHL60_D5/DMSO_D5_S1_LatB"
+  ],
+  "tiff_hold": true,
+  "min_free_vram_gb": 40.0
+ },
+ "counts": {
+  "keep": {
+   "queued": 0,
+   "running": 0,
+   "written": 0,
+   "swapping": 0,
+   "swapped": 0,
+   "releasing": 0,
+   "done": 34,
+   "hold_old": 1,
+   "held": 0,
+   "skipped": 21,
+   "failed": 0
+  },
+  "interrogate": {
+   "queued": 0,
+   "running": 0,
+   "written": 0,
+   "swapping": 0,
+   "swapped": 0,
+   "releasing": 0,
+   "done": 11,
+   "hold_old": 0,
+   "held": 0,
+   "skipped": 2,
+   "failed": 0
+  },
+  "none": {
+   "queued": 0,
+   "running": 0,
+   "written": 0,
+   "swapping": 0,
+   "swapped": 0,
+   "releasing": 0,
+   "done": 73,
+   "hold_old": 0,
+   "held": 0,
+   "skipped": 600,
+   "failed": 0
+  },
+  "delete": {
+   "queued": 0,
+   "running": 0,
+   "written": 0,
+   "swapping": 0,
+   "swapped": 0,
+   "releasing": 0,
+   "done": 1,
+   "hold_old": 0,
+   "held": 0,
+   "skipped": 248,
+   "failed": 0
+  }
+ },
+ "workers": [
+  {
+   "worker": "gpu0",
+   "gpu": "0",
+   "pid": 2873340,
+   "state": "idle (queue empty)",
+   "key": null,
+   "t": null,
+   "since": "2026-12-22T22:13:28Z",
+   "age_s": 30
+  },
+  {
+   "worker": "gpu1",
+   "gpu": "1",
+   "pid": 2873341,
+   "state": "idle (queue empty)",
+   "key": null,
+   "t": null,
+   "since": "2026-12-22T22:23:51Z",
+   "age_s": 11
+  }
+ ],
+ "volumes_per_min_30min": 0.0,
+ "volumes_done": 17142,
+ "volumes_left": 0,
+ "bytes_written": 4828541860652,
+ "bytes_freed": 3432405641816,
+ "bytes_projected_left": 0,
+ "route_versions": {
+  "once-d09-1": 120
+ },
+ "mirrored_handedness_datasets": "none (resolved 2026-11-07, see opym docs/handedness-rerun.md)",
+ "datasets": {
+  "keep": {
+   "done": [
+    {
+     "key": "/mmfs1/scratch/jacks.local/microscopy/20261102-SVO-mNGRab5_AktPHmSc-BMDM-Gapvd1-Macropinocytosis/Cell_002"
+    },
+    {
+     "key": "/mmfs1/scratch/jacks.local/microscopy/20261102-SVO-mNGRab5_AktPHmSc-BMDM-Gapvd1-Macropinocytosis/Cell_003"
+    }
+   ],
+   "skipped": [
+    {
+     "key": "/mmfs1/scratch/jacks.local/microscopy/20261006-SVO-memNG-mScar2xFYVE-FLM-Macropinocytosis/test-volumes_002",
+     "why": "coverage: fewer timepoints than the old product (138 < 139); not swapped"
+    },
+    {
+     "key": "/mmfs1/scratch/SDSMT.LOCAL/bscott/DataUpload/20260507_py_FLM_2XFyve_mSca_mem_NG_CSF/cell_1",
+     "why": "OME-TIFF raw, held (key not in OPYM_ONCE_TIFF_KEYS)"
+    }
+   ],
+   "hold_old": [
+    {
+     "key": "/mmfs1/scratch/jacks.local/microscopy/20250917_ND_LatB_CaV-dHL60_D5/DMSO_D5_S1_LatB"
+    }
+   ]
+  },
+  "interrogate": {
+   "done": [
+    {
+     "key": "/mmfs1/scratch/jacks.local/microscopy/20261104-SVO-LCKmNG_electra2xFYVE_AktPHmScar-BMDM-Macropinocytosis/LCKmNG_electra2xFYVE_AktPHmScar-BMDM-Macropinocytosis_001"
+    },
+    {
+     "key": "/mmfs1/scratch/jacks.local/microscopy/20261030-SVO-memNG_mSc2xFYVE-FLM-Macropinocytosis/Cell_003"
+    }
+   ],
+   "skipped": [
+    {
+     "key": "/mmfs1/scratch/jacks.local/microscopy/20260901-SVO-YGbeads_camera_test/Bead_003",
+     "why": "finer step (0.1 um < 0.4 um)"
+    },
+    {
+     "key": "/mmfs1/scratch/jacks.local/microscopy/20250905_py_FLM_2XFyve_Sca_memNG/2XFyve_WT_1",
+     "why": "OME-TIFF raw, held (key not in OPYM_ONCE_TIFF_KEYS)"
+    }
+   ]
+  },
+  "none": {
+   "done": [
+    {
+     "key": "/mmfs1/scratch/jacks.local/microscopy/20261112-SVO-Labeled_wil2s_MF_device_0.4uL-Min_2uLCF647/Volume_001_CF647_638nm"
+    },
+    {
+     "key": "/mmfs1/scratch/jacks.local/microscopy/20261105-SVO-memNG_mSc2xFYVE-FLM-STIM-Macropinocytosis/memNG_mSc2xFYVE-FLM-STIM-Macropinocytosis_001"
+    }
+   ],
+   "skipped": [
+    {
+     "key": "/mmfs1/scratch/jacks.local/microscopy/20260928-SVO-memNG-mScar2xFYVE-FLM-Macropinocytosis/Cell_004",
+     "why": "coverage: fewer timepoints than the old product (138 < 139); not swapped"
+    },
+    {
+     "key": "/mmfs1/scratch/jacks.local/microscopy/20261112-SVO-Labeled_wil2s_MF_device_0.4uL-Min_2uLCF647/Volume_001",
+     "why": "raw missing (no channel store)"
+    }
+   ]
+  },
+  "delete": {
+   "skipped": [
+    {
+     "key": "/mmfs1/scratch/jacks.local/microscopy/20261023_2xfyve-NG_AKTph_mscarlet/2xfyve-NG_AKTph_mscarlet_Stim_005",
+     "why": "coverage: fewer timepoints than the old product (13 < 14); not swapped"
+    },
+    {
+     "key": "/mmfs1/scratch/jacks.local/microscopy/20261105-SVO-lckmNG_electra2xFYVE_AktPHmScar-BMDM-Macropinocytosis/lckmNG_electra2xFYVE_AktPHmScar-BMDM-Macropinocytosis_001",
+     "why": "delete"
+    }
+   ],
+   "done": [
+    {
+     "key": "/mmfs1/scratch/jacks.local/microscopy/20261023_mem_2xfyve_aktph/WT_lckNG_2xfyve_electra_aktph_mSc_Sar405+stim_001"
+    }
+   ]
+  }
+ }
+}

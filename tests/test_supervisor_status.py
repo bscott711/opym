@@ -89,6 +89,10 @@ _GOOD_TEXT = json.dumps(_status().to_record(), indent=1)
         '{"updated_at": 1.0, "servers": {}}',
         '{"updated_at": 1.0, "servers": [1]}',
         b"\xff\xfe",
+        '{"updated_at": NaN}',
+        '{"updated_at": Infinity}',
+        "[" * 200_000,
+        '{"updated_at": 1' + "0" * 400 + "}",
     ],
 )
 def test_invalid(tmp_path, content):
@@ -121,6 +125,15 @@ def test_stale(tmp_path):
     assert r.age_s == 31
     assert read_supervisor_status(p, now=T0 + 30).reporting is True
     assert read_supervisor_status(p, now=T0 + 31, stale_after_s=100).reporting is True
+
+
+def test_future_dated(tmp_path):
+    p = _write(tmp_path)
+    r = read_supervisor_status(p, now=T0 - 5)
+    assert r.reporting is True
+    assert r.age_s == -5
+    r = read_supervisor_status(p, now=T0 - 6)
+    assert (r.reporting, r.reason, r.status, r.age_s) == (False, "invalid", None, None)
 
 
 def test_unknown_and_missing_fields(tmp_path):
