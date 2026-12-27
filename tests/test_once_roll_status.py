@@ -238,3 +238,121 @@ def test_reader_does_not_write(tmp_path):
     read_once_roll_status(p, now=T0)
     read_once_roll_status(tmp_path, now=T0 + 999)
     assert (sorted(tmp_path.iterdir()), p.read_bytes(), p.stat().st_mtime_ns) == before
+
+
+_UNLAB = "OME-TIFF raw, unlabelled (needs the user's word)"
+_NOKEY = "OME-TIFF raw, held (key not in OPYM_ONCE_TIFF_KEYS)"
+_COV = "coverage: fewer timepoints than the old product (138 < 139); not swapped"
+
+
+def _map_status(tmp_path, datasets):
+    rec = _rec()
+    rec["datasets"] = datasets
+    return _read(tmp_path, rec)
+
+
+def _sk(*whys):
+    return {"skipped": [{"key": f"/d/{i}", "why": w} for i, w in enumerate(whys)]}
+
+
+def test_fixture_skipped_reasons():
+    s = read_once_roll_status(FIXTURE, now=T0).status
+    assert not hasattr(s, "datasets")
+    assert {k: dict(v) for k, v in s.skipped_reasons.items()} == {
+        "keep": {_COV: 1, _NOKEY: 1},
+        "interrogate": {"finer step (0.1 um < 0.4 um)": 1, _NOKEY: 1},
+        "none": {_COV: 1, "raw missing (no channel store)": 1, _UNLAB: 1},
+        "delete": {
+            "coverage: fewer timepoints than the old product (13 < 14); not swapped": 1,
+            "delete": 1,
+        },
+    }
+    assert list(s.skipped_reasons) == ["keep", "interrogate", "none", "delete"]
+    assert s.tiff_unlabelled == 1
+    assert s.tiff_not_keyed == 2
+
+
+def test_reasons_summed_over_labels(tmp_path):
+    ds = {
+        "keep": _sk(_UNLAB, _NOKEY, "other", _UNLAB),
+        "none": _sk(_NOKEY, _NOKEY, "other"),
+        "delete": {},
+    }
+    s = _map_status(tmp_path, ds).status
+    assert dict(s.skipped_reasons["keep"]) == {_UNLAB: 2, _NOKEY: 1, "other": 1}
+    assert dict(s.skipped_reasons["none"]) == {_NOKEY: 2, "other": 1}
+    assert dict(s.skipped_reasons["delete"]) == {}
+    assert (s.tiff_unlabelled, s.tiff_not_keyed) == (2, 3)
+
+
+def test_items_without_reason_left_out(tmp_path):
+    ds = {
+        "keep": {
+            "skipped": [
+                {"key": "/a"},
+                {"key": "/b", "why": None},
+                {"key": "/c", "why": _NOKEY},
+            ]
+        }
+    }
+    s = _map_status(tmp_path, ds).status
+    assert dict(s.skipped_reasons["keep"]) == {_NOKEY: 1}
+    assert (s.tiff_unlabelled, s.tiff_not_keyed) == (0, 1)
+
+
+def test_only_skipped_counts(tmp_path):
+    item = [{"key": "/a", "why": _UNLAB}, {"key": "/b", "why": _NOKEY}]
+    ds = {"keep": {"written": item, "held": item, "skipped": []}}
+    s = _map_status(tmp_path, ds).status
+    assert dict(s.skipped_reasons["keep"]) == {}
+    assert (s.tiff_unlabelled, s.tiff_not_keyed) == (0, 0)
+
+
+def test_absent_map(tmp_path):
+    rec = _without("datasets")
+    r = _read(tmp_path, rec)
+    assert r.reporting is True
+    s = r.status
+    assert s.skipped_reasons is None
+    assert (s.tiff_unlabelled, s.tiff_not_keyed) == (None, None)
+    assert s.counts["keep"]["done"] == 34
+    assert s.volumes_done == 17142
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        [],
+        "x",
+        {"keep": []},
+        {"keep": {"skipped": {}}},
+        {"keep": {"skipped": ["x"]}},
+        {"keep": {"skipped": [{"why": 3}]}},
+    ],
+)
+def test_wrong_shaped_map(tmp_path, bad):
+    r = _map_status(tmp_path, bad)
+    assert r.reporting is True
+    s = r.status
+    assert s.skipped_reasons is None
+    assert (s.tiff_unlabelled, s.tiff_not_keyed) == (None, None)
+    assert s.counts["keep"]["done"] == 34
+    assert s.volumes_done == 17142
+
+
+@pytest.mark.parametrize(
+    "ds", [{"keep": _sk("other", "delete"), "none": {"done": []}}, {}]
+)
+def test_map_without_the_two_reasons(tmp_path, ds):
+    s = _map_status(tmp_path, ds).status
+    assert s.skipped_reasons is not None
+    assert (s.tiff_unlabelled, s.tiff_not_keyed) == (0, 0)
+
+
+def test_skipped_reasons_read_only(tmp_path):
+    s = _map_status(tmp_path, {"keep": _sk(_UNLAB)}).status
+    with pytest.raises(TypeError):
+        s.skipped_reasons["new"] = {}
+    with pytest.raises(TypeError):
+        s.skipped_reasons["keep"][_UNLAB] = 0

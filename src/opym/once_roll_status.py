@@ -3,7 +3,8 @@
 Written by bioimaging `backfill/once_roll.py` (`write_status`), every 30 s, atomically
 (temp file, then rename). The format is the writer's; this module only reads it. The
 per-dataset map `datasets` is nearly all of the file (about 166 kB for 991 datasets on
-2026-12-25); it is parsed with the file and dropped, so a reading never holds it.
+2026-12-25); it is parsed with the file and still not kept: only the skipped datasets,
+counted per label and reason, are.
 Light: standard library and `opym._status_file` only.
 """
 
@@ -36,6 +37,8 @@ __all__ = [
     "REASON_UNREADABLE",
     "STALE_S",
     "STATUS_NAME",
+    "TIFF_NOT_KEYED",
+    "TIFF_UNLABELLED",
     "OnceRollReading",
     "OnceRollStatus",
     "OnceRollWorker",
@@ -48,6 +51,11 @@ ARGUS_STATUS_PATH = (
 )
 # Ten write periods: a registry scan in the writer's loop can delay a write.
 STALE_S = 300.0
+
+# The texts of the same-named constants in bioimaging `backfill/once_roll.py`; they
+# must equal them.
+TIFF_UNLABELLED = "OME-TIFF raw, unlabelled (needs the user's word)"
+TIFF_NOT_KEYED = "OME-TIFF raw, held (key not in OPYM_ONCE_TIFF_KEYS)"
 
 _TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -72,6 +80,31 @@ def _float(v: Any) -> float | None:
 
 def _str(v: Any) -> str | None:
     return v if isinstance(v, str) else None
+
+
+def _skipped_reasons(datasets: Any) -> Mapping[str, Mapping[str, int]] | None:
+    """label -> reason -> count over the `skipped` items; None if the map is malformed."""
+    if not isinstance(datasets, dict):
+        return None
+    out: dict[str, Mapping[str, int]] = {}
+    for lab, states in datasets.items():
+        if not isinstance(states, dict):
+            return None
+        items = states.get("skipped", [])
+        if not isinstance(items, list):
+            return None
+        tally: dict[str, int] = {}
+        for item in items:
+            if not isinstance(item, dict):
+                return None
+            why = item.get("why")
+            if why is None:
+                continue
+            if not isinstance(why, str):
+                return None
+            tally[why] = tally.get(why, 0) + 1
+        out[str(lab)] = types.MappingProxyType(tally)
+    return types.MappingProxyType(out)
 
 
 @dataclass(frozen=True)
@@ -113,6 +146,24 @@ class OnceRollStatus:
     bytes_freed: int | None = None
     bytes_projected_left: int | None = None
     workers: tuple[OnceRollWorker, ...] = ()
+    # label -> reason -> skipped datasets; None when the file has no usable map;
+    # items without a reason are not counted
+    skipped_reasons: Mapping[str, Mapping[str, int]] | None = None
+
+    def _reason_total(self, reason: str) -> int | None:
+        if self.skipped_reasons is None:
+            return None
+        return sum(r.get(reason, 0) for r in self.skipped_reasons.values())
+
+    @property
+    def tiff_unlabelled(self) -> int | None:
+        """OME-TIFF raw with no triage label: waits on the user's word."""
+        return self._reason_total(TIFF_UNLABELLED)
+
+    @property
+    def tiff_not_keyed(self) -> int | None:
+        """Labelled, held because the key is not in `OPYM_ONCE_TIFF_KEYS`."""
+        return self._reason_total(TIFF_NOT_KEYED)
 
     @property
     def counts_by_state(self) -> dict[str, int]:
@@ -158,6 +209,7 @@ class OnceRollStatus:
             bytes_freed=_int(rec.get("bytes_freed")),
             bytes_projected_left=_int(rec.get("bytes_projected_left")),
             workers=tuple(OnceRollWorker.from_record(w) for w in workers),
+            skipped_reasons=_skipped_reasons(rec.get("datasets")),
         )
 
 
