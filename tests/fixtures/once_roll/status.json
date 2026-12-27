@@ -165,6 +165,10 @@
     {
      "key": "/mmfs1/scratch/jacks.local/microscopy/20261112-SVO-Labeled_wil2s_MF_device_0.4uL-Min_2uLCF647/Volume_001",
      "why": "raw missing (no channel store)"
+    },
+    {
+     "key": "/mmfs1/scratch/SDSMT.LOCAL/bscott/DataUpload/1_30Ratio/0p1micron",
+     "why": "OME-TIFF raw, unlabelled (needs the user's word)"
     }
    ]
   },
